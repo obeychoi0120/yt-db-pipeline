@@ -1,0 +1,364 @@
+Relational ID System			Content Taxonomy v3.1 Tiered Categories				Extension
+Unique ID	Parent	Name	Tier 1	Tier 2	Tier 3	Tier 4	
+150		Attractions	Attractions				
+151	150	Amusement and Theme Parks	Attractions	Amusement and Theme Parks			
+179	150	Bars & Restaurants	Attractions	Bars & Restaurants			
+181	150	Casinos & Gambling	Attractions	Casinos & Gambling			
+153	150	Historic Site and Landmark Tours	Attractions	Historic Site and Landmark Tours			
+154	150	Malls & Shopping Centers	Attractions	Malls & Shopping Centers			
+155	150	Museums & Galleries	Attractions	Museums & Galleries			
+158	150	Nightclubs	Attractions	Nightclubs			
+159	150	Outdoor Activities	Attractions	Outdoor Activities			
+160	150	Parks & Nature	Attractions	Parks & Nature			
+177	150	Theater Venues	Attractions	Theater Venues			
+178	150	Zoos & Aquariums	Attractions	Zoos & Aquariums			
+1		Automotive	Automotive				
+2	1	Auto Body Styles	Automotive	Auto Body Styles			
+30	1	Auto Buying and Selling	Automotive	Auto Buying and Selling			
+31	1	Auto Insurance	Automotive	Auto Insurance			
+32	1	Auto Parts	Automotive	Auto Parts			
+33	1	Auto Recalls	Automotive	Auto Recalls			
+41	1	Auto Rentals	Automotive	Auto Rentals			
+34	1	Auto Repair	Automotive	Auto Repair			
+35	1	Auto Safety	Automotive	Auto Safety			
+36	1	Auto Shows	Automotive	Auto Shows			
+37	1	Auto Technology	Automotive	Auto Technology			
+16	1	Auto Type	Automotive	Auto Type			
+25	1	Car Culture	Automotive	Car Culture			
+26	1	Dash Cam Videos	Automotive	Dash Cam Videos			
+27	1	Motorcycles	Automotive	Motorcycles			
+28	1	Road-Side Assistance	Automotive	Road-Side Assistance			
+29	1	Scooters	Automotive	Scooters			
+42		Books and Literature	Books and Literature				
+43	42	Art and Photography	Books and Literature	Art and Photography			
+46	42	Comics and Graphic Novels	Books and Literature	Comics and Graphic Novels			
+48	42	Fiction	Books and Literature	Fiction			
+49	42	Poetry	Books and Literature	Poetry			
+52		Business and Finance	Business and Finance				
+53	52	Business	Business and Finance	Business			
+80	52	Economy	Business and Finance	Economy			
+90	52	Industries	Business and Finance	Industries			
+123		Careers	Careers				
+124	123	Apprenticeships	Careers	Apprenticeships			
+125	123	Career Advice	Careers	Career Advice			
+126	123	Career Planning	Careers	Career Planning			
+127	123	Job Search	Careers	Job Search			
+130	123	Remote Working	Careers	Remote Working			
+131	123	Vocational Training	Careers	Vocational Training			
+80DV8O		Communication	Communication				
+380		Crime	Crime				
+381		Disasters	Disasters				
+132		Education	Education				
+133	132	Adult Education	Education	Adult Education			
+137	132	College Education	Education	College Education			
+142	132	Early Childhood Education	Education	Early Childhood Education			
+143	132	Educational Assessment	Education	Educational Assessment			
+145	132	Homeschooling	Education	Homeschooling			
+146	132	Homework and Study	Education	Homework and Study			
+147	132	Language Learning	Education	Language Learning			
+148	132	Online Education	Education	Online Education			
+149	132	Primary Education	Education	Primary Education			
+134	132	Private School	Education	Private School			
+135	132	Secondary Education	Education	Secondary Education			SCD
+136	132	Special Education	Education	Special Education			
+JLBCU7		Entertainment	Entertainment				
+324	JLBCU7	Movies	Entertainment	Movies			
+338	JLBCU7	Music	Entertainment	Music			
+640	JLBCU7	Television	Entertainment	Television			
+8VZQHL		Events	Events				
+162	8VZQHL	Awards Shows	Events	Awards Shows			
+180	8VZQHL	Business Expos & Conferences	Events	Business Expos & Conferences			
+185	8VZQHL	Fan Conventions	Events	Fan Conventions			
+186		Family and Relationships	Family and Relationships				SCD
+187	186	Bereavement	Family and Relationships	Bereavement			SCD
+188	186	Dating	Family and Relationships	Dating			
+189	186	Divorce	Family and Relationships	Divorce			
+190	186	Eldercare	Family and Relationships	Eldercare			
+191	186	Marriage and Civil Unions	Family and Relationships	Marriage and Civil Unions			
+192	186	Parenting	Family and Relationships	Parenting			
+200	186	Single Life	Family and Relationships	Single Life			
+201		Fine Art	Fine Art				
+202	201	Costume	Fine Art	Costume			
+203	201	Dance	Fine Art	Dance			
+204	201	Design	Fine Art	Design			
+205	201	Digital Arts	Fine Art	Digital Arts			
+206	201	Fine Art Photography	Fine Art	Fine Art Photography			
+207	201	Modern Art	Fine Art	Modern Art			
+208	201	Opera	Fine Art	Opera			
+209	201	Theater	Fine Art	Theater			SCD
+210		Food & Drink	Food & Drink				
+211	210	Alcoholic Beverages	Food & Drink	Alcoholic Beverages			
+215	210	Barbecues and Grilling	Food & Drink	Barbecues and Grilling			
+216	210	Cooking	Food & Drink	Cooking			
+217	210	Desserts and Baking	Food & Drink	Desserts and Baking			
+218	210	Dining Out	Food & Drink	Dining Out			
+219	210	Food Allergies	Food & Drink	Food Allergies			
+220	210	Food Movements	Food & Drink	Food Movements			
+221	210	Healthy Cooking and Eating	Food & Drink	Healthy Cooking and Eating			
+222	210	Non-Alcoholic Beverages	Food & Drink	Non-Alcoholic Beverages			
+212	210	Vegan Diets	Food & Drink	Vegan Diets			SCD
+213	210	Vegetarian Diets	Food & Drink	Vegetarian Diets			
+214	210	World Cuisines	Food & Drink	World Cuisines			
+SPSHQ5		Genres	Genres				
+VKIV56	SPSHQ5	Nature	Genres	Nature			
+325	SPSHQ5	Action/Adventure	Genres	Action/Adventure			
+641	SPSHQ5	Animation & Anime	Genres	Animation & Anime			
+44	SPSHQ5	Biographies	Genres	Biographies			
+646	SPSHQ5	Comedy	Genres	Comedy			
+332	SPSHQ5	Documentary	Genres	Documentary			
+647	SPSHQ5	Drama	Genres	Drama			
+648	SPSHQ5	Factual	Genres	Factual			
+645	SPSHQ5	Family/Children	Genres	Family/Children			
+335	SPSHQ5	Fantasy	Genres	Fantasy			
+EZWB7V	SPSHQ5	History	Genres	History			
+649	SPSHQ5	Holiday	Genres	Holiday			
+336	SPSHQ5	Horror	Genres	Horror			
+TIFQA5	SPSHQ5	Lifestyle	Genres	Lifestyle			
+650	SPSHQ5	Music Video	Genres	Music Video			
+156	SPSHQ5	Musical	Genres	Musical			
+331	SPSHQ5	Mystery	Genres	Mystery			
+651	SPSHQ5	Reality TV	Genres	Reality TV			
+326	SPSHQ5	Romance	Genres	Romance			
+652	SPSHQ5	Science Fiction	Genres	Science Fiction			
+642	SPSHQ5	Soap Opera	Genres	Soap Opera			
+643	SPSHQ5	Special Interest (Indie/Art House)	Genres	Special Interest (Indie/Art House)			
+370	SPSHQ5	Sports Radio	Genres	Sports Radio			
+371	SPSHQ5	Talk Radio	Genres	Talk Radio			
+376	SPSHQ5	Public Radio	Genres	Talk Radio	Public Radio		
+A0AH3G	SPSHQ5	Talk Show	Genres	Talk Show			
+KHPC5A	SPSHQ5	True Crime	Genres	True Crime			
+KHPC6A	SPSHQ5	Western	Genres	Western			SCD
+51	SPSHQ5	Young Adult	Genres	Young Adult			
+700	SPSHQ5	Thriller	Genres	Thriller			
+223		Healthy Living	Healthy Living				
+224	223	Children's Health	Healthy Living	Children's Health			
+225	223	Fitness and Exercise	Healthy Living	Fitness and Exercise			
+228	223	Men's Health	Healthy Living	Men's Health			SCD
+229	223	Nutrition	Healthy Living	Nutrition			
+230	223	Senior Health	Healthy Living	Senior Health			
+231	223	Weight Loss	Healthy Living	Weight Loss			
+232	223	Wellness	Healthy Living	Wellness			
+238	223	Women's Health	Healthy Living	Women's Health			
+239		Hobbies & Interests	Hobbies & Interests				
+240	239	Antiquing and Antiques	Hobbies & Interests	Antiquing and Antiques			
+248	239	Arts and Crafts	Hobbies & Interests	Arts and Crafts			
+258	239	Beekeeping	Hobbies & Interests	Beekeeping			
+259	239	Birdwatching	Hobbies & Interests	Birdwatching			
+260	239	Cigars	Hobbies & Interests	Cigars			
+261	239	Collecting	Hobbies & Interests	Collecting			
+264	239	Content Production	Hobbies & Interests	Content Production			
+269	239	Games and Puzzles	Hobbies & Interests	Games and Puzzles			
+273	239	Genealogy and Ancestry	Hobbies & Interests	Genealogy and Ancestry			
+241	239	Magic and Illusion	Hobbies & Interests	Magic and Illusion			
+242	239	Model Toys	Hobbies & Interests	Model Toys			
+243	239	Musical Instruments	Hobbies & Interests	Musical Instruments			
+244	239	Paranormal Phenomena	Hobbies & Interests	Paranormal Phenomena			
+245	239	Radio Control	Hobbies & Interests	Radio Control			
+246	239	Sci-fi and Fantasy	Hobbies & Interests	Sci-fi and Fantasy			
+247	239	Workshops and Classes	Hobbies & Interests	Workshops and Classes			
+1KXCLD		Holidays	Holidays				
+157	1KXCLD	National & Civic Holidays	Holidays	National & Civic Holidays			
+274		Home & Garden	Home & Garden				
+275	274	Gardening	Home & Garden	Gardening			
+278	274	Home Appliances	Home & Garden	Home Appliances			
+279	274	Home Entertaining	Home & Garden	Home Entertaining			
+280	274	Home Improvement	Home & Garden	Home Improvement			
+281	274	Home Security	Home & Garden	Home Security			
+282	274	Indoor Environmental Quality	Home & Garden	Indoor Environmental Quality			
+283	274	Interior Decorating	Home & Garden	Interior Decorating			
+284	274	Landscaping	Home & Garden	Landscaping			
+285	274	Outdoor Decorating	Home & Garden	Outdoor Decorating			
+276	274	Remodeling & Construction	Home & Garden	Remodeling & Construction			
+277	274	Smart Home	Home & Garden	Smart Home			SCD
+383		Law	Law				SCD
+286		Medical Health	Medical Health				SCD
+323	286	Cosmetic Medical Services	Medical Health	Cosmetic Medical Services			SCD
+287	286	Diseases and Conditions	Medical Health	Diseases and Conditions			SCD
+319	286	Medical Tests	Medical Health	Medical Tests			
+320	286	Pharmaceutical Drugs	Medical Health	Pharmaceutical Drugs			
+321	286	Surgery	Medical Health	Surgery			
+322	286	Vaccines	Medical Health	Vaccines			
+163		Personal Celebrations & Life Events	Personal Celebrations & Life Events				
+164	163	Anniversary	Personal Celebrations & Life Events	Anniversary			
+166	163	Baby Shower	Personal Celebrations & Life Events	Baby Shower			
+167	163	Bachelor Party	Personal Celebrations & Life Events	Bachelor Party			
+168	163	Bachelorette Party	Personal Celebrations & Life Events	Bachelorette Party			
+169	163	Birth	Personal Celebrations & Life Events	Birth			
+170	163	Birthday	Personal Celebrations & Life Events	Birthday			
+171	163	Funeral	Personal Celebrations & Life Events	Funeral			
+172	163	Graduation	Personal Celebrations & Life Events	Graduation			
+173	163	Prom	Personal Celebrations & Life Events	Prom			
+165	163	Wedding	Personal Celebrations & Life Events	Wedding			
+391		Personal Finance	Personal Finance				
+392	391	Consumer Banking	Personal Finance	Consumer Banking			
+393	391	Financial Assistance	Personal Finance	Financial Assistance			
+396	391	Financial Planning	Personal Finance	Financial Planning			
+397	391	Frugal Living	Personal Finance	Frugal Living			
+417	391	Home Utilities	Personal Finance	Home Utilities			
+398	391	Insurance	Personal Finance	Insurance			
+405	391	Personal Debt	Personal Finance	Personal Debt			
+410	391	Personal Investing	Personal Finance	Personal Investing			
+415	391	Personal Taxes	Personal Finance	Personal Taxes			
+416	391	Retirement Planning	Personal Finance	Retirement Planning			
+422		Pets	Pets				
+423	422	Birds	Pets	Birds			
+424	422	Cats	Pets	Cats			
+425	422	Dogs	Pets	Dogs			
+426	422	Fish and Aquariums	Pets	Fish and Aquariums			
+427	422	Large Animals	Pets	Large Animals			
+428	422	Pet Adoptions	Pets	Pet Adoptions			
+431	422	Pet Supplies	Pets	Pet Supplies			SCD
+429	422	Reptiles	Pets	Reptiles			SCD
+430	422	Veterinary Medicine	Pets	Veterinary Medicine			
+386		Politics	Politics				
+8YPBBL	386	Civic affairs	Politics	Civic affairs			
+387	386	Elections	Politics	Elections			
+388	386	Political Issues & Policy	Politics	Political Issues & Policy			
+432		Pop Culture	Pop Culture				
+433	432	Celebrity Deaths	Pop Culture	Celebrity Deaths			
+434	432	Celebrity Families	Pop Culture	Celebrity Families			
+435	432	Celebrity Homes	Pop Culture	Celebrity Homes			
+436	432	Celebrity Pregnancy	Pop Culture	Celebrity Pregnancy			
+437	432	Celebrity Relationships	Pop Culture	Celebrity Relationships			
+438	432	Celebrity Scandal	Pop Culture	Celebrity Scandal			
+439	432	Celebrity Style	Pop Culture	Celebrity Style			
+440	432	Humor and Satire	Pop Culture	Humor and Satire			
+441		Real Estate	Real Estate				
+442	441	Apartments	Real Estate	Apartments			
+445	441	Developmental Sites	Real Estate	Developmental Sites			
+446	441	Hotel Properties	Real Estate	Hotel Properties			
+447	441	Houses	Real Estate	Houses			
+448	441	Industrial Property	Real Estate	Industrial Property			
+449	441	Land and Farms	Real Estate	Land and Farms			
+450	441	Office Property	Real Estate	Office Property			
+451	441	Real Estate Buying and Selling	Real Estate	Real Estate Buying and Selling			SCD
+452	441	Real Estate Renting and Leasing	Real Estate	Real Estate Renting and Leasing			SCD
+443	441	Retail Property	Real Estate	Retail Property			SCD
+444	441	Vacation Properties	Real Estate	Vacation Properties			SCD
+453		Religion & Spirituality	Religion & Spirituality				SCD
+454	453	Agnosticism	Religion & Spirituality	Agnosticism			SCD
+456	453	Astrology	Religion & Spirituality	Astrology			SCD
+457	453	Atheism	Religion & Spirituality	Atheism			SCD
+458	453	Buddhism	Religion & Spirituality	Buddhism			SCD
+459	453	Christianity	Religion & Spirituality	Christianity			SCD
+460	453	Hinduism	Religion & Spirituality	Hinduism			SCD
+461	453	Islam	Religion & Spirituality	Islam			SCD
+462	453	Judaism	Religion & Spirituality	Judaism			
+463	453	Sikhism	Religion & Spirituality	Sikhism			
+455	453	Spirituality	Religion & Spirituality	Spirituality			SCD
+464		Science	Science				
+465	464	Biological Sciences	Science	Biological Sciences			
+466	464	Chemistry	Science	Chemistry			
+467	464	Environment	Science	Environment			
+468	464	Genetics	Science	Genetics			
+469	464	Geography	Science	Geography			
+470	464	Geology	Science	Geology			
+471	464	Physics	Science	Physics			
+472	464	Space and Astronomy	Science	Space and Astronomy			
+390	464	Weather	Science	Weather			
+v9i3On		Sensitive Topics	Sensitive Topics				
+Rm3SiT	v9i3On	Adult & Explicit Sexual Content	Sensitive Topics	Adult & Explicit Sexual Content			
+avbNf2	v9i3On	Arms & Ammunition	Sensitive Topics	Arms & Ammunition			
+XtODT3	v9i3On	Crime & Harmful Acts to Individuals, Society & Human Right Violations	Sensitive Topics	Crime & Harmful Acts to Individuals, Society & Human Right Violations			
+I4GWl6	v9i3On	Death, Injury, or Military Conflict	Sensitive Topics	Death, Injury, or Military Conflict			
+Z7rJBM	v9i3On	Debated Sensitive Social Issues	Sensitive Topics	Debated Sensitive Social Issues			
+HxqYV1	v9i3On	Hate Speech and Acts of Aggression	Sensitive Topics	Hate Speech and Acts of Aggression			
+pg0WhF	v9i3On	Illegal Drugs, Tobacco, eCigarettes, Vaping, Alcohol	Sensitive Topics	Illegal Drugs, Tobacco, eCigarettes, Vaping, Alcohol			
+j9PaO9	v9i3On	Obscenity and Profanity	Sensitive Topics	Obscenity and Profanity			
+mm3UXx	v9i3On	Online Piracy	Sensitive Topics	Online Piracy			
+6i4dB6	v9i3On	Spam or Harmful Content	Sensitive Topics	Spam or Harmful Content			
+8FD8nI	v9i3On	Terrorism	Sensitive Topics	Terrorism			
+473		Shopping	Shopping				
+482	473	Children's Games and Toys	Shopping	Children's Games and Toys			
+474	473	Coupons and Discounts	Shopping	Coupons and Discounts			
+475	473	Flower Shopping	Shopping	Flower Shopping			
+476	473	Gifts and Greetings Cards	Shopping	Gifts and Greetings Cards			
+477	473	Grocery Shopping	Shopping	Grocery Shopping			
+478	473	Holiday Shopping	Shopping	Holiday Shopping			
+479	473	Household Supplies	Shopping	Household Supplies			
+480	473	Lotteries and Scratchcards	Shopping	Lotteries and Scratchcards			
+161	473	Party Supplies and Decorations	Shopping	Party Supplies and Decorations			
+481	473	Sales and Promotions	Shopping	Sales and Promotions			
+483		Sports	Sports				
+484	483	American Football	Sports	American Football			
+507	483	Australian Rules Football	Sports	Australian Rules Football			
+518	483	Auto Racing	Sports	Auto Racing			SCD
+534	483	Badminton	Sports	Badminton			
+545	483	Baseball	Sports	Baseball			
+547	483	Basketball	Sports	Basketball			
+548	483	Beach Volleyball	Sports	Beach Volleyball			
+549	483	Bodybuilding	Sports	Bodybuilding			
+550	483	Bowling	Sports	Bowling			
+485	483	Boxing	Sports	Boxing			
+486	483	Cheerleading	Sports	Cheerleading			
+487	483	College Sports	Sports	College Sports			
+491	483	Cricket	Sports	Cricket			
+492	483	Cycling	Sports	Cycling			
+493	483	Darts	Sports	Darts			
+494	483	Disabled Sports	Sports	Disabled Sports			
+495	483	Diving	Sports	Diving			
+496	483	Equine Sports	Sports	Equine Sports			
+497	483	Horse Racing	Sports	Equine Sports	Horse Racing		
+498	483	Extreme Sports	Sports	Extreme Sports			
+508	483	Fantasy Sports	Sports	Fantasy Sports			
+509	483	Field Hockey	Sports	Field Hockey			
+510	483	Figure Skating	Sports	Figure Skating			
+511	483	Fishing Sports	Sports	Fishing Sports			
+512	483	Golf	Sports	Golf			
+513	483	Gymnastics	Sports	Gymnastics			
+514	483	Hunting and Shooting	Sports	Hunting and Shooting			
+515	483	Ice Hockey	Sports	Ice Hockey			
+516	483	Inline Skating	Sports	Inline Skating			
+517	483	Lacrosse	Sports	Lacrosse			
+520	483	Martial Arts	Sports	Martial Arts			
+521	483	Olympic Sports	Sports	Olympic Sports			
+524	483	Poker and Professional Gambling	Sports	Poker and Professional Gambling			
+525	483	Rodeo	Sports	Rodeo			
+526	483	Rowing	Sports	Rowing			
+527	483	Rugby	Sports	Rugby			
+530	483	Sailing	Sports	Sailing			
+531	483	Skiing	Sports	Skiing			
+532	483	Snooker/Pool/Billiards	Sports	Snooker/Pool/Billiards			
+533	483	Soccer	Sports	Soccer			
+535	483	Softball	Sports	Softball			
+551	483	Sports Equipment	Sports	Sports Equipment			
+536	483	Squash	Sports	Squash			
+537	483	Swimming	Sports	Swimming			
+538	483	Table Tennis	Sports	Table Tennis			
+539	483	Tennis	Sports	Tennis			
+540	483	Track and Field	Sports	Track and Field			
+541	483	Volleyball	Sports	Volleyball			
+542	483	Walking	Sports	Walking			
+543	483	Water Polo	Sports	Water Polo			
+544	483	Weightlifting	Sports	Weightlifting			
+546	483	Wrestling	Sports	Wrestling			
+552		Style & Fashion	Style & Fashion				
+553	552	Beauty	Style & Fashion	Beauty			
+574	552	Body Art	Style & Fashion	Body Art			
+575	552	Children's Clothing	Style & Fashion	Children's Clothing			
+576	552	Designer Clothing	Style & Fashion	Designer Clothing			
+577	552	Fashion Trends	Style & Fashion	Fashion Trends			
+578	552	High Fashion	Style & Fashion	High Fashion			
+579	552	Men's Fashion	Style & Fashion	Men's Fashion			
+590	552	Personal Care	Style & Fashion	Personal Care			
+595	552	Street Style	Style & Fashion	Street Style			
+560	552	Women's Fashion	Style & Fashion	Women's Fashion			
+596		Technology & Computing	Technology & Computing				
+597	596	Artificial Intelligence	Technology & Computing	Artificial Intelligence			
+598	596	Augmented Reality	Technology & Computing	Augmented Reality			
+599	596	Computing	Technology & Computing	Computing			
+632	596	Consumer Electronics	Technology & Computing	Consumer Electronics			
+638	596	Robotics	Technology & Computing	Robotics			
+639	596	Virtual Reality	Technology & Computing	Virtual Reality			
+653		Travel	Travel				
+654	653	Travel Accessories	Travel	Travel Accessories			
+655	653	Travel Locations	Travel	Travel Locations			
+663	653	Travel Preparation and Advice	Travel	Travel Preparation and Advice			
+664	653	Travel Type	Travel	Travel Type			
+680		Video Gaming	Video Gaming				
+681	680	Console Games	Video Gaming	Console Games			
+682	680	eSports	Video Gaming	eSports			
+683	680	Mobile Games	Video Gaming	Mobile Games			
+684	680	PC Games	Video Gaming	PC Games			
+685	680	Video Game Genres	Video Gaming	Video Game Genres			
+389		War and Conflicts	War and Conflicts				

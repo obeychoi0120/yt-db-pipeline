@@ -61,13 +61,28 @@ def test_load_taxonomy_rejects_bad_tables(tmp_path, text, message):
         iab.load_taxonomy(path)
 
 
+DATA = RunContext.load().root / "data"
+FULL_TABLE = DATA / "IAB_content_taxonomy_3.1_converted.csv"
+TIER12_TABLE = DATA / "IAB_content_taxonomy_3.1_tier1,2.csv"
+
+
 def test_repository_taxonomy_fits_the_option_limit():
-    path = RunContext.load().root / "content_taxonomy_3.1_converted.csv"
-    if not path.is_file():
+    if not FULL_TABLE.is_file():
         pytest.skip("taxonomy table not present")
-    tree = iab.load_taxonomy(path)
+    tree = iab.load_taxonomy(FULL_TABLE)
     assert len(tree.children[None]) == 37
     assert max(len(ids) for ids in tree.children.values()) < iab.MAX_OPTIONS
+
+
+def test_tier12_table_asks_the_full_tables_tier1_and_tier2_questions():
+    if not (FULL_TABLE.is_file() and TIER12_TABLE.is_file()):
+        pytest.skip("taxonomy tables not present")
+    full, short = iab.load_taxonomy(FULL_TABLE), iab.load_taxonomy(TIER12_TABLE)
+    assert max(len(short.path(node)) for node in short.names) == 2
+    assert short.children[None] == full.children[None]
+    for top in full.children[None]:
+        assert short.children.get(top) == full.children.get(top)
+    assert set(short.names) == {node for node in full.names if len(full.path(node)) <= 2}
 
 
 def test_classify_descends_to_a_leaf(table):
