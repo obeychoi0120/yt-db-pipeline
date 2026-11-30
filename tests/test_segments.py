@@ -5,7 +5,7 @@ import json
 import pytest
 
 from artifact_io import read_jsonl
-from extraction import cli, iab, segments
+from extraction import cli, decision_model_api, segments
 from pipeline_runtime import RunContext
 
 WATCH = "Viewers in the top 20% of those who watch {} contents on linear TV, based on ..."
@@ -90,10 +90,17 @@ def test_classify_keeps_no_segment_when_none_fits(table):
     assert label["confidence"] == 0.9
 
 
+def decision_config(settings):
+    """Flat test settings split into cloud.gemini_api (api_key) and extraction.decision_model."""
+    model = {key: value for key, value in settings.items() if key != "api_key"}
+    cloud = {"gemini_api": {"api_key": settings["api_key"]}} if "api_key" in settings else {}
+    return {"cloud": cloud, "extraction": {"decision_model": model}}
+
+
 class Context:
     def __init__(self, root, settings):
         self.root, self.run_id = root, "T"
-        self.config = {"extraction": {"iab": settings}}
+        self.config = decision_config(settings)
         self.segment_dir = root / "segment_gt"
 
 
@@ -103,11 +110,11 @@ def visuals(tmp_path, monkeypatch, scenes=2):
     windows = [{"keyframe_timestamps": [index + 0.5] * (index + 1)} for index in range(scenes)]
     for window in windows:
         for timestamp in window["keyframe_timestamps"]:
-            (frames / f"{iab.timestamp_stem(timestamp)}.png").write_bytes(b"png")
+            (frames / f"{decision_model_api.timestamp_stem(timestamp)}.png").write_bytes(b"png")
     stamps = tmp_path / "timestamps.json"
     stamps.write_text(json.dumps(windows), encoding="utf-8")
     row = {"content_id": "vid", "frames_dir": str(frames), "timestamp_json": str(stamps)}
-    monkeypatch.setattr(iab, "visual_rows", lambda context, split=None, limit=None: [row])
+    monkeypatch.setattr(decision_model_api, "visual_rows", lambda context, split=None, limit=None: [row])
     monkeypatch.setattr(segments, "log_step_start", lambda *args, **kwargs: None)
 
 

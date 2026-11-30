@@ -5,7 +5,7 @@ import json
 import pytest
 
 from artifact_io import read_jsonl
-from extraction import cli, iab
+from extraction import cli, decision_model_api, iab
 from pipeline_runtime import RunContext
 
 TABLE = (
@@ -71,7 +71,7 @@ def test_repository_taxonomy_fits_the_option_limit():
         pytest.skip("taxonomy table not present")
     tree = iab.load_taxonomy(FULL_TABLE)
     assert len(tree.children[None]) == 37
-    assert max(len(ids) for ids in tree.children.values()) < iab.MAX_OPTIONS
+    assert max(len(ids) for ids in tree.children.values()) < decision_model_api.MAX_OPTIONS
 
 
 def test_tier12_table_asks_the_full_tables_tier1_and_tier2_questions():
@@ -110,10 +110,17 @@ def test_classify_stops_at_a_childless_top_category(table):
     assert label["iab_id"] == "5" and len(client.calls) == 1
 
 
+def decision_config(settings):
+    """Flat test settings split into cloud.gemini_api (api_key) and extraction.decision_model."""
+    model = {key: value for key, value in settings.items() if key != "api_key"}
+    cloud = {"gemini_api": {"api_key": settings["api_key"]}} if "api_key" in settings else {}
+    return {"cloud": cloud, "extraction": {"decision_model": model}}
+
+
 class Context:
     def __init__(self, root, settings):
         self.root, self.run_id = root, "T"
-        self.config = {"extraction": {"iab": settings}}
+        self.config = decision_config(settings)
         self.iab_dir = root / "iab_gt"
 
 
@@ -123,11 +130,11 @@ def visuals(tmp_path, monkeypatch, scenes=2):
     windows = [{"keyframe_timestamps": [index + 0.5] * (index + 1)} for index in range(scenes)]
     for window in windows:
         for timestamp in window["keyframe_timestamps"]:
-            (frames / f"{iab.timestamp_stem(timestamp)}.png").write_bytes(b"png")
+            (frames / f"{decision_model_api.timestamp_stem(timestamp)}.png").write_bytes(b"png")
     stamps = tmp_path / "timestamps.json"
     stamps.write_text(json.dumps(windows), encoding="utf-8")
     row = {"content_id": "vid", "frames_dir": str(frames), "timestamp_json": str(stamps)}
-    monkeypatch.setattr(iab, "visual_rows", lambda context, split=None, limit=None: [row])
+    monkeypatch.setattr(decision_model_api, "visual_rows", lambda context, split=None, limit=None: [row])
     monkeypatch.setattr(iab, "log_step_start", lambda *args, **kwargs: None)
 
 

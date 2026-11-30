@@ -23,7 +23,7 @@ pip install -r requirements-scoring.txt   # requirements-main.txt 포함
 - 확인한 조합: torch 2.13.0+cu130, transformers 5.19.0, vllm 0.32.0, yt-dlp 2026.10.26, google-genai 3.6.1, accelerate 1.16.0.
 - LoRA 학습은 별도 환경에 [requirements-finetune.txt](requirements-finetune.txt)를 설치해 실행합니다.
 - Gemini는 `gcloud auth application-default login`으로 인증합니다.
-- IAB 분류(`extract-iab-gt`), 세그먼트 분류(`extract-segment-gt`), UMD 분류(`classify-umd-categories`)만 Gemini API 키를 씁니다. Decisions API가 Vertex AI에 없기 때문입니다. Cloud Console의 사용자 인증 정보에서 API 제한을 "Gemini API"로 둔 키를 만들어 `config.yaml`의 `extraction.iab.api_key`에 넣습니다.
+- IAB 분류(`extract-iab-gt`), 세그먼트 분류(`extract-segment-gt`), UMD 분류(`classify-umd-categories`)만 Gemini API 키를 씁니다. Decisions API가 Vertex AI에 없기 때문입니다. Cloud Console의 사용자 인증 정보에서 API 제한을 "Gemini API"로 둔 키를 만들어 `config.yaml`의 `cloud.gemini_api.api_key`에 넣습니다.
 
 모든 명령은 저장소 루트에서 `PYTHONPATH=src`로 실행합니다(`pip install -e .`을 했다면 생략).
 
@@ -35,18 +35,20 @@ cp config.example.yaml config.yaml
 
 | 키 | 내용 |
 | --- | --- |
+| `cloud.vertex_api` | Vertex AI 접속 정보(`project_id`, `location`). `backend: gemini`인 생성 모델이 모두 같이 씀 |
+| `cloud.gemini_api` | Gemini Developer API 키(`api_key`, `config.yaml`에만 둠). IAB·세그먼트·UMD 분류(Decisions API)가 같이 씀 |
 | `preparation.video_list` | `make-split`이 읽는 영상 목록(`--csv-file`로 바꿀 수 있음). `Name`, `URL` 열이 있는 CSV(다른 열은 무시, 예: `data/video_list_umd_1000_261127.csv`)나 `Category_001.mp4 https://…` 줄로 된 TXT. 번호는 카테고리마다 001부터 세고, TXT의 `[Category]` 헤더는 없어도 된다. 예전 `001_Category001 https://…` 형식도 읽는다 |
 | `preparation.data_root` | 내려받은 영상(`videos/`)과 메타데이터(`metadata/`)를 둘 위치 |
 | `preparation.download` | 선호 해상도(`height`, 기본 360), 쿠키 파일 경로, 대기 시간 |
-| `preparation.umd` | UMD 분류용. `classes`(분류표 CSV), `max_frames`(영상당 보낼 키프레임 수, 기본 50), `low_confidence`(경고 기준, 기본 0.3), `threads`(동시에 분류할 영상 수, 기본 8). API 키와 `model_id`는 `extraction.iab`를 같이 씀 |
+| `preparation.umd` | UMD 분류용. `classes`(분류표 CSV), `max_frames`(영상당 보낼 키프레임 수, 기본 50), `low_confidence`(경고 기준, 기본 0.3), `threads`(동시에 분류할 영상 수, 기본 8). 모델은 `extraction.decision_model`, API 키는 `cloud.gemini_api`를 같이 씀 |
 | `preparation.download.proxy`, `ca_cert_file`, `no_check_certificates` | 사내망용. 프록시 주소와 프록시의 CA 인증서를 주거나, 인증서 검사를 끕니다(`SSL: CERTIFICATE_VERIFY_FAILED`가 날 때) |
-| `extraction.models.<이름>` | `--model`로 고르는 생성 모델. `backend: vllm`(로컬 체크포인트 `path`) 또는 `backend: gemini` |
+| `extraction.models.<이름>` | `--model`로 고르는 생성 모델. `backend: vllm`(로컬 체크포인트 `path`) 또는 `backend: gemini`(접속 정보는 `cloud.vertex_api`) |
 | `extraction.models.<이름>.mm_processor_kwargs` | vLLM 모델의 이미지 처리 인자. Gemma는 `max_soft_tokens: 140`(키프레임당 120토큰) |
 | `extraction.models.<이름>.scene_max_new_tokens` | 모델별 장면당 출력 토큰 한도 |
 | `extraction.models.<이름>.threads` | Gemini 모델의 동시 요청 수(기본 32) |
 | `scoring.d3_path` | d3 Judge 체크포인트 경로. `--d3-server`만 쓰면 없어도 됩니다 |
 | `evaluation.bge_path` | 교사 일치도에 쓰는 BGE 인코더 경로 |
-| `extraction.iab` | IAB·세그먼트·UMD 분류용. `api_key`(Gemini API 키, `config.yaml`에만 둠), `model_id`(기본 `gemini-decision-1`), `threads`(동시에 분류할 장면 수, 기본 16) |
+| `extraction.decision_model` | IAB·세그먼트·UMD 분류(Decisions API)용. `model_id`(기본 `gemini-decision-1`), `threads`(동시에 분류할 장면 수, 기본 16) |
 
 `YT_DB_PIPELINE_CONFIG=/path/to/other.yaml`로 다른 설정 파일을 쓸 수 있습니다.
 
@@ -71,7 +73,7 @@ python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --mo
 
 # (선택) 장면별 IAB Content Taxonomy 3.1 라벨. 메인 파이프라인과 무관하며 --split을 빼면 전체
 python -m extraction extract-iab-gt --run-id $RUN_ID --taxonomy "data/IAB_content_taxonomy_3.1_tier1,2.csv"
-# (선택) 장면별 TV 장르 세그먼트 라벨. 설정은 extraction.iab를 같이 씀
+# (선택) 장면별 TV 장르 세그먼트 라벨. 설정은 extraction.decision_model과 cloud.gemini_api를 같이 씀
 python -m extraction extract-segment-gt --run-id $RUN_ID --segments data/audience_collectives_segment_repository.csv
 
 # 3. Scoring: 교사는 전체(5단계 점수 필터에 필요), 비교와 보고서는 val

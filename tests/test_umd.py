@@ -36,10 +36,12 @@ class FakeClient:
 
 
 class Context:
-    def __init__(self, root, umd_settings=None, iab_settings=None):
+    def __init__(self, root, umd_settings=None, decision_settings=None):
         self.root, self.run_id = root, None
+        decision = {"api_key": "k", **(decision_settings or {})}
         self.config = {
-            "extraction": {"iab": {"api_key": "k", **(iab_settings or {})}},
+            "cloud": {"gemini_api": {"api_key": decision.pop("api_key")}},
+            "extraction": {"decision_model": decision},
             "preparation": {"umd": {"threads": 2, **(umd_settings or {})}},
         }
         self.umd_dir = root / "umd_categories"
@@ -197,17 +199,17 @@ def test_changed_table_or_frame_limit_discards_old_labels(tmp_path, table, monke
     assert len(changed.calls) == 2
 
 
-@pytest.mark.parametrize("iab_settings, umd_settings, message", [
+@pytest.mark.parametrize("decision_settings, umd_settings, message", [
     ({"api_key": "YOUR_GEMINI_API_KEY"}, {}, "api_key"),
     ({}, {"max_frames": 0}, "max_frames"),
     ({}, {"low_confidence": 2}, "low_confidence"),
 ])
 def test_bad_settings_fail_before_any_request(
-    tmp_path, table, iab_settings, umd_settings, message
+    tmp_path, table, decision_settings, umd_settings, message
 ):
     client = FakeClient(prefer=("Soccer",))
     with pytest.raises(ValueError, match=message):
-        run(Context(tmp_path, umd_settings, iab_settings), table, client)
+        run(Context(tmp_path, umd_settings, decision_settings), table, client)
     assert client.calls == []
 
 

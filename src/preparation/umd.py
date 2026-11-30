@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Sequence
 
 from artifact_io import atomic_write_jsonl, file_fingerprint, read_jsonl
-from extraction.iab import (
-    MAX_OPTIONS, NONE, DecisionClient, drop_stale_labels, iab_settings, image_blocks,
-    keyframe_paths, taxonomy_path,
+from extraction.decision_model_api import (
+    MAX_OPTIONS, NONE, DecisionClient, drop_stale_labels, decision_settings, image_blocks,
+    keyframe_paths, table_path,
 )
 from extraction.progress import InferenceProgress
 from extraction.step_support import write_progress
@@ -166,12 +166,12 @@ def classify_umd_categories(
     context, *, classes=None, content_ids=None, limit=None, force=False,
     client_factory=DecisionClient,
 ):
-    decision = iab_settings(context)
+    decision = decision_settings(context)
     settings = umd_settings(context)
     source = classes or settings["classes"]
     if not source:
         raise ValueError("pass --classes or set preparation.umd.classes")
-    path = taxonomy_path(context, source, flag="--classes")
+    path = table_path(context, source, flag="--classes")
     output_dir = context.umd_dir
     labels_path = output_dir / "labels.jsonl"
     log_step_start(
@@ -199,7 +199,7 @@ def classify_umd_categories(
     pending = [visual for visual in visuals
                if visual["content_id"] not in rows or "error" in rows[visual["content_id"]]]
     reused = len(visuals) - len(pending)
-    client = client_factory(api_key=decision["api_key"].strip(), model_id=decision["model_id"])
+    client = client_factory(api_key=decision["api_key"], model_id=decision["model_id"])
     lock = threading.Lock()
 
     def save() -> None:

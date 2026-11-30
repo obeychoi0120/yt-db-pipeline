@@ -1,6 +1,16 @@
 # Copy to config.yaml and set the paths. Relative paths resolve from the repository root.
 artifacts_root: artifacts
 
+# Google Cloud connections, set once for every step that uses them.
+cloud:
+  vertex_api:          # gemini generation models (backend: gemini); gcloud ADC login
+    project_id: your-gcp-project
+    location: global
+  # The Gemini Decisions API runs on the Gemini Developer API, not Vertex AI, so it needs
+  # an API key (Cloud Console > Credentials, restricted to "Gemini API").
+  gemini_api:          # extract-iab-gt, extract-segment-gt, classify-umd-categories
+    api_key: YOUR_GEMINI_API_KEY   # set in config.yaml only; never committed
+
 preparation:
   # TXT list of "Category_001.mp4 https://..." lines, or a CSV with Name and URL columns;
   # names are numbered from 001 in each category.
@@ -22,7 +32,7 @@ preparation:
     seed: 42
     ratios: {train: 0.8, val: 0.1, test: 0.1}
   keyframe_workers: 4
-  # classify-umd-categories (optional): API key and model_id come from extraction.iab.
+  # classify-umd-categories (optional): model from extraction.decision_model, key from cloud.gemini_api.
   umd:
     classes: data/UMD_class_261127.csv
     max_frames: 50          # keyframes sent per video, spread evenly over the whole video
@@ -45,11 +55,10 @@ extraction:
     enforce_eager: false
     async_scheduling: null
   models:
-    # Generation models (--model names) name a backend: vllm (local checkpoint) or gemini (Vertex AI).
+    # Generation models (--model names) name a backend: vllm (local checkpoint) or gemini (Vertex AI,
+    # connected through cloud.vertex_api).
     gemini:
       backend: gemini
-      project_id: your-gcp-project
-      location: global
       model_id: gemini-3.8-flash
       temperature: 0.0
       thinking_level: low
@@ -61,10 +70,9 @@ extraction:
       path: /path/to/models/gemma-4-E2B-it
       mm_processor_kwargs: {max_soft_tokens: 140}   # Image token budget per keyframe; must match between extraction and LoRA training.
       scene_max_new_tokens: 512   # output token limit per scene
-  # extract-iab-gt and extract-segment-gt: the Gemini Decisions API runs on the Gemini Developer API, not Vertex AI,
-  # so it needs an API key (Cloud Console > Credentials, restricted to "Gemini API").
-  iab:
-    api_key: YOUR_GEMINI_API_KEY   # set in config.yaml only; never committed
+  # Decisions API steps (extract-iab-gt, extract-segment-gt, classify-umd-categories);
+  # the API key is cloud.gemini_api.api_key.
+  decision_model:
     model_id: gemini-decision-1
     threads: 32                    # scenes classified at once
 

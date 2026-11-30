@@ -10,6 +10,8 @@ from visual_sampling import validate_sampling
 CONFIG_PATH = Path(os.environ.get("YT_DB_PIPELINE_CONFIG") or "config.yaml")
 # Generation backends an extraction.models entry may name.
 GENERATION_BACKENDS = ("vllm", "gemini")
+# Vertex AI connection keys; they live in cloud.vertex_api, shared by every gemini model.
+VERTEX_KEYS = ("project_id", "location")
 
 
 class ConfigError(RuntimeError):
@@ -159,6 +161,22 @@ class RunContext:
             value = {"path": value}
         if not isinstance(value, dict):
             raise ConfigError(f"extraction.models.{model} is missing; add it to {CONFIG_PATH}")
+        if value.get("backend") != "gemini":
+            return value
+        moved = sorted(key for key in VERTEX_KEYS if key in value)
+        if moved:
+            raise ConfigError(
+                f"extraction.models.{model}.{', '.join(moved)} moved to cloud.vertex_api; "
+                "every gemini model shares it (see config.example.yaml)"
+            )
+        # Vertex keys first, as they were when each entry carried them.
+        return {**self.cloud_settings("vertex_api"), **value}
+
+    def cloud_settings(self, name: str) -> dict[str, Any]:
+        """Connection settings of one Google Cloud API under cloud (vertex_api, gemini_api)."""
+        value = (self.config.get("cloud") or {}).get(name)
+        if not isinstance(value, dict):
+            raise ConfigError(f"cloud.{name} is missing; add it to {CONFIG_PATH}")
         return value
 
     def model_path(self, model: str) -> Path:

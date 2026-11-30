@@ -1,7 +1,8 @@
 """TV genre audience segment of each scene, chosen by the Gemini Decisions API.
 
 Every segment of the table is one option of a single question, next to "none" for a scene that
-fits no listed genre. The step shares the extraction.iab settings (API key, model, threads).
+fits no listed genre. The step shares extraction.decision_model (model, threads) and the
+cloud.gemini_api.api_key with the other Decisions API steps.
 """
 
 from __future__ import annotations
@@ -12,9 +13,9 @@ from pathlib import Path
 from typing import Sequence
 
 from artifact_io import file_fingerprint
-from extraction.iab import (
-    MAX_OPTIONS, NONE, DecisionClient, drop_stale_labels, iab_settings, label_scenes,
-    taxonomy_path,
+from extraction.decision_model_api import (
+    MAX_OPTIONS, NONE, DecisionClient, drop_stale_labels, decision_settings, label_scenes,
+    table_path,
 )
 from pipeline_logging import log_step_start
 
@@ -90,8 +91,8 @@ def classify_scene(
 def extract_segment_gt(
     context, *, segments, split=None, limit=None, force=False, client_factory=DecisionClient,
 ):
-    settings = iab_settings(context)
-    path = taxonomy_path(context, segments, flag="--segments")
+    settings = decision_settings(context)
+    path = table_path(context, segments, flag="--segments")
     output_dir = context.segment_dir
     log_step_start(
         context, STAGE, segments=path, model_id=settings["model_id"],
