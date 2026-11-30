@@ -121,7 +121,7 @@ class Context:
     def __init__(self, root, settings):
         self.root, self.run_id = root, "T"
         self.config = decision_config(settings)
-        self.iab_dir = root / "iab_gt"
+        self.iab_dir = root / "scene_iab_taxonomy"
 
 
 def visuals(tmp_path, monkeypatch, scenes=2):

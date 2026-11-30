@@ -9,7 +9,10 @@ from pipeline_runtime import RunContext
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Extract scene graphs from prepared keyframes.")
+    parser = argparse.ArgumentParser(
+        description="Extract scene graphs, and the optional IAB, segment and UMD labels, from "
+        "prepared keyframes."
+    )
     parser.add_argument("step", choices=tuple(STEP_HANDLERS))
     parser.add_argument("--run-id", required=True)
     parser.add_argument(
@@ -26,12 +29,17 @@ def main(argv: list[str] | None = None) -> int:
         "--segments",
         help="extract-segment-gt: path to the tab-separated audience segment table.",
     )
+    parser.add_argument(
+        "--classes",
+        help="classify-umd-categories: UMD class table CSV (default extraction.umd.classes).",
+    )
     parser.add_argument("--split", choices=("train", "val", "test"), help="Only this split.")
     parser.add_argument("--limit", type=int, help="Only the first N selected videos.")
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Regenerate all scenes for this model, including completed scenes.",
+        help="Discard this step's outputs and make them again (for extract-graph-scenes, the "
+        "chosen model's scenes).",
     )
     parser.add_argument(
         "--repetition-penalty",
@@ -66,15 +74,18 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--limit must be a positive integer")
         if args.step == "extract-iab-gt":
             _require(args, "--taxonomy")
-            _reject(args, options, "--schema", "--model", "--segments")
+            _reject(args, options, "--schema", "--model", "--segments", "--classes")
             options = {"taxonomy": args.taxonomy}
         elif args.step == "extract-segment-gt":
             _require(args, "--segments")
-            _reject(args, options, "--schema", "--model", "--taxonomy")
+            _reject(args, options, "--schema", "--model", "--taxonomy", "--classes")
             options = {"segments": args.segments}
+        elif args.step == "classify-umd-categories":
+            _reject(args, options, "--schema", "--model", "--taxonomy", "--segments")
+            options = {"classes": args.classes}
         else:
             _require(args, "--schema", "--model")
-            _reject(args, {}, "--taxonomy", "--segments")
+            _reject(args, {}, "--taxonomy", "--segments", "--classes")
             options.update(schema=args.schema, model=args.model)
         context = RunContext.load(args.run_id)
         result = STEP_HANDLERS[args.step](

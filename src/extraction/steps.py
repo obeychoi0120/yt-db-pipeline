@@ -7,6 +7,7 @@ from extraction.generation import vllm_generator
 from extraction.generation_config import generation_settings, penalty_schedule, vllm_settings
 from extraction.graph_warnings import OUTCOMES, needs_generation, outcome
 from extraction.iab import extract_iab_gt
+from extraction.umd import classify_umd_categories
 from extraction.progress import InferenceProgress
 from extraction.scene_executor import run_gemini_scenes, run_vllm_scenes
 from extraction.scene_storage import (
@@ -223,4 +224,5 @@ STEP_HANDLERS = {
     "extract-graph-scenes": extract_graph_scenes,
     "extract-iab-gt": extract_iab_gt,
     "extract-segment-gt": extract_segment_gt,
+    "classify-umd-categories": classify_umd_categories,
 }

@@ -27,12 +27,12 @@ D3="--d3-server http://localhost:8899"
 python -m preparation make-split
 python -m preparation download-videos
 python -m preparation extract-keyframes
-# (선택) 영상별 UMD 소분류: Gemini Decisions API(cloud.gemini_api의 API 키)
-# python -m preparation classify-umd-categories
 
 # 2. Extraction: 교사(Gemini)는 전체(학습 정답과 평가 기준), 학생(Gemma)은 val
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemini
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b --split val
+# (선택) 영상별 UMD 소분류: Gemini Decisions API(cloud.gemini_api의 API 키)
+# python -m extraction classify-umd-categories --run-id $RUN_ID
 
 # 3. Scoring: 교사는 전체(5단계 점수 필터에 필요), 비교와 보고서는 val
 python -m scoring score --run-id $RUN_ID --model gemini $D3

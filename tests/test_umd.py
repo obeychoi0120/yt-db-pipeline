@@ -7,7 +7,8 @@ import pytest
 from PIL import Image
 
 from artifact_io import read_jsonl
-from preparation import cli, umd
+from extraction import cli, umd
+from preparation import cli as preparation_cli
 from visual_sampling import timestamp_stem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,14 +38,15 @@ class FakeClient:
 
 class Context:
     def __init__(self, root, umd_settings=None, decision_settings=None):
-        self.root, self.run_id = root, None
+        self.root, self.run_id = root, "T"
         decision = {"api_key": "k", **(decision_settings or {})}
         self.config = {
             "cloud": {"gemini_api": {"api_key": decision.pop("api_key")}},
-            "extraction": {"decision_model": decision},
-            "preparation": {"umd": {"threads": 2, **(umd_settings or {})}},
+            "extraction": {
+                "decision_model": decision, "umd": {"threads": 2, **(umd_settings or {})},
+            },
         }
-        self.umd_dir = root / "umd_categories"
+        self.umd_dir = root / "video_umd_class"
 
 
 @pytest.fixture
@@ -73,10 +75,7 @@ def videos(tmp_path, monkeypatch, frames=(3, 120)):
         rows.append({"content_id": cid, "frames_dir": str(directory),
                      "timestamp_json": str(timestamp_json)})
     monkeypatch.setattr(
-        umd, "prepared_videos",
-        lambda context, content_ids=None, limit=None: [
-            row for row in rows if not content_ids or row["content_id"] in content_ids
-        ][:limit],
+        umd, "visual_rows", lambda context, split=None, limit=None: rows[:limit],
     )
     monkeypatch.setattr(umd, "log_step_start", lambda *args, **kwargs: None)
     return [row["content_id"] for row in rows]
@@ -181,10 +180,10 @@ def test_failed_videos_are_retried(tmp_path, table, monkeypatch):
     assert "boom" in row["error"] and row["pred_umd_categories"] is None
     assert row["warning"] is None
     retry = FakeClient(prefer=("Soccer",))
-    assert run(context, table, retry, content_ids=[long])["failure_count"] == 0
+    assert run(context, table, retry, limit=1)["failure_count"] == 0
     assert len(retry.calls) == 1
     rows = labels(context)
-    assert "error" not in rows[long] and "error" in rows[short]  # other videos are kept
+    assert "error" not in rows[short] and "error" in rows[long]  # other videos are kept
 
 
 def test_changed_table_or_frame_limit_discards_old_labels(tmp_path, table, monkeypatch):
@@ -213,7 +212,37 @@ def test_bad_settings_fail_before_any_request(
     assert client.calls == []
 
 
-def test_cli_lists_the_step(capsys):
+def test_old_preparation_settings_point_to_extraction(tmp_path, table, monkeypatch):
+    videos(tmp_path, monkeypatch)
+    context = Context(tmp_path)
+    context.config["preparation"] = {"umd": {"classes": "x.csv"}}
+    with pytest.raises(ValueError, match="preparation.umd moved to extraction.umd"):
+        run(context, table, FakeClient(prefer=("Soccer",)))
+
+
+def test_step_is_an_extraction_step(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     assert "classify-umd-categories" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        preparation_cli.main(["classify-umd-categories"])
+    assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["classify-umd-categories"], "--run-id"),
+    (["classify-umd-categories", "--run-id", "T", "--model", "gemini"], "does not take --model"),
+    (["classify-umd-categories", "--run-id", "T", "--taxonomy", "t.csv"],
+     "does not take --taxonomy"),
+    (["extract-iab-gt", "--run-id", "T", "--taxonomy", "t.csv", "--classes", "c.csv"],
+     "does not take --classes"),
+    (["extract-graph-scenes", "--run-id", "T", "--schema", "p.md", "--model", "gemini",
+      "--classes", "c.csv"], "does not take --classes"),
+])
+def test_cli_checks_umd_flags(argv, message, capsys):
+    try:
+        code = cli.main(argv)
+    except SystemExit as exc:  # argparse: a missing required --run-id
+        code = exc.code
+    assert code != 0
+    assert message in capsys.readouterr().err

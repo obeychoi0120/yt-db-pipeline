@@ -118,11 +118,6 @@ class RunContext:
     def source_assets_dir(self) -> Path:
         return self.preparation_dir / "source_assets"
 
-    @property
-    def umd_dir(self) -> Path:
-        """UMD category labels of each video (classify-umd-categories)."""
-        return self.preparation_dir / "umd_categories"
-
     # Run outputs
 
     def scene_dir(self, model: str) -> Path:
@@ -134,12 +129,17 @@ class RunContext:
     @property
     def iab_dir(self) -> Path:
         """IAB taxonomy labels of each scene (extract-iab-gt)."""
-        return self.run_root / "extraction" / "iab_gt"
+        return self.run_root / "extraction" / "scene_iab_taxonomy"
 
     @property
     def segment_dir(self) -> Path:
         """TV genre segment labels of each scene (extract-segment-gt)."""
         return self.run_root / "extraction" / "segment_gt"
+
+    @property
+    def umd_dir(self) -> Path:
+        """UMD category labels of each video (classify-umd-categories)."""
+        return self.run_root / "extraction" / "video_umd_class"
 
     @property
     def reports_dir(self) -> Path:

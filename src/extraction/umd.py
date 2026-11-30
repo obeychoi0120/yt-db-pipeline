@@ -1,9 +1,10 @@
-"""UMD category (subcategory) of each downloaded video, chosen by the Gemini Decisions API.
+"""UMD category (subcategory) of each video, chosen by the Gemini Decisions API.
 
 Up to max_frames keyframes, spread evenly over the whole video, are sent in one request with one
 question whose options are every subcategory of the UMD class table, plus "none". The category
 in the video's name is not trusted and is not given to the model; it is only recorded beside the
-answer as query_category.
+answer as query_category. Settings are extraction.umd; the model and API key are shared with
+the other Decisions API steps (extraction.decision_model, cloud.gemini_api).
 """
 
 from __future__ import annotations
@@ -20,10 +21,9 @@ from extraction.decision_model_api import (
     keyframe_paths, table_path,
 )
 from extraction.progress import InferenceProgress
-from extraction.step_support import write_progress
+from extraction.step_support import result, visual_rows, write_progress
 from pipeline_logging import log_step_start
-from preparation.manifest import ManifestContractError, category_of, selected_content_ids, write_csv
-from visual_sampling import timestamp_filename
+from preparation.manifest import ManifestContractError, category_of, write_csv
 
 STAGE = "classify-umd-categories"
 UMD_VERSION = "umd-decision/v1"
@@ -108,13 +108,19 @@ def classify_video(client, images, choices: dict[str, str]) -> dict[str, float]:
 
 
 def umd_settings(context) -> dict:
-    settings = {**DEFAULTS, **((context.config.get("preparation") or {}).get("umd") or {})}
+    config = context.config
+    if "umd" in (config.get("preparation") or {}):
+        raise ValueError(
+            "preparation.umd moved to extraction.umd (classify-umd-categories is an extraction "
+            "step now; see config.example.yaml)"
+        )
+    settings = {**DEFAULTS, **((config.get("extraction") or {}).get("umd") or {})}
     for key in ("max_frames", "threads"):
         if type(settings[key]) is not int or settings[key] <= 0:
-            raise ValueError(f"preparation.umd.{key} must be a positive integer")
+            raise ValueError(f"extraction.umd.{key} must be a positive integer")
     threshold = settings["low_confidence"]
     if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
-        raise ValueError("preparation.umd.low_confidence must be a number from 0 to 1")
+        raise ValueError("extraction.umd.low_confidence must be a number from 0 to 1")
     return settings
 
 
@@ -123,33 +129,6 @@ def query_category(content_id: str) -> str | None:
         return category_of(content_id)
     except ManifestContractError:
         return None
-
-
-def prepared_videos(context, *, content_ids=None, limit=None) -> list[dict[str, str]]:
-    """Keyframe locations of the selected manifest videos whose keyframes are extracted."""
-    sampling = context.config["extraction"]["visual_evidence"]
-    name = timestamp_filename(sampling["scene_duration"], sampling["num_keyframes"])
-    rows, unprepared = [], 0
-    for content_id in content_ids or selected_content_ids(context):
-        timestamp = context.source_assets_dir / content_id / name
-        if not timestamp.is_file():
-            unprepared += 1
-            continue
-        if limit is not None and len(rows) >= limit:
-            break
-        rows.append({
-            "content_id": content_id,
-            "frames_dir": str(context.keyframes_dir / content_id),
-            "timestamp_json": str(timestamp),
-        })
-    if unprepared:
-        print(f"[UMD] skipping {unprepared} video(s) without extracted keyframes", flush=True)
-    if not rows:
-        raise ValueError(
-            "no video with extracted keyframes selected; run python -m preparation "
-            "extract-keyframes first"
-        )
-    return rows
 
 
 def _csv_row(row: dict) -> dict:
@@ -163,14 +142,14 @@ def _csv_row(row: dict) -> dict:
 
 
 def classify_umd_categories(
-    context, *, classes=None, content_ids=None, limit=None, force=False,
+    context, *, classes=None, split=None, limit=None, force=False,
     client_factory=DecisionClient,
 ):
     decision = decision_settings(context)
     settings = umd_settings(context)
     source = classes or settings["classes"]
     if not source:
-        raise ValueError("pass --classes or set preparation.umd.classes")
+        raise ValueError("pass --classes or set extraction.umd.classes")
     path = table_path(context, source, flag="--classes")
     output_dir = context.umd_dir
     labels_path = output_dir / "labels.jsonl"
@@ -179,6 +158,7 @@ def classify_umd_categories(
         max_frames=settings["max_frames"], low_confidence=settings["low_confidence"],
         threads=settings["threads"],
         output_dir=output_dir, force=force,
+        **({"split": split} if split else {}),
         **({"limit": limit} if limit else {}),
     )
     choices = options(load_classes(path))
@@ -191,7 +171,7 @@ def classify_umd_categories(
         output_dir, identity, force=force, name="umd_identity.json", tag="UMD",
         what="class table, frame limit",
     )
-    visuals = prepared_videos(context, content_ids=content_ids, limit=limit)
+    visuals = visual_rows(context, split=split, limit=limit)
     # Labels of videos outside this selection are kept.
     rows = {row["content_id"]: row for row in read_jsonl(labels_path)} if (
         labels_path.is_file()
@@ -253,4 +233,4 @@ def classify_umd_categories(
     low = sum(row["warning"] == LOW_CONFIDENCE for row in selected)
     print(f"[UMD] videos={len(selected)} low_confidence={low} failed={failures} "
           f"path={labels_path}", flush=True)
-    return {"failure_count": failures}
+    return result(STAGE, content_count=len(selected), failure_count=failures)
