@@ -1,4 +1,5 @@
 import json
+import random
 
 import numpy as np
 import pytest
@@ -8,7 +9,7 @@ from extraction.semantic_graph import parse_or_repair_graph
 from extraction.semantic_graph.serialize import prompt_form, serialize_graph
 from finetuning.dataset import build_record, scene_score
 from finetuning.merge import find_best_checkpoint
-from scoring.claims import foil_claims, graph_claims
+from scoring.claims import FoilPool, foil_claims, graph_claims
 from scoring.questions import claim_score, question, unit_scores
 from scoring.report import bootstrap_interval
 from tests.test_parser import PROMPTS, prompt_examples
@@ -87,11 +88,45 @@ def test_an_action_counts_no_more_than_its_actor():
 
 
 def test_foils_come_from_other_videos_only():
-    pool = {"entities": {"woman", "elephant", "tractor"}, "actions": {"slicing thinly", "plowing"}}
-    foils = foil_claims(ID_GRAPH, pool, seed="1:video:0", entities=2, actions=1)
+    pool = FoilPool({
+        "other": {"entities": {"woman", "elephant", "tractor"},
+                  "actions": {"slicing thinly", "plowing"}},
+        # What only this video says is never a foil for it.
+        "video": {"entities": {"woman", "unicycle"}, "actions": {"juggling"}},
+    })
+    foils = foil_claims(ID_GRAPH, pool, "video", seed="1:video:0", entities=2, actions=1)
     assert {f["value"] for f in foils if f["kind"] == "entity"} == {"elephant", "tractor"}
     assert [f["value"] for f in foils if f["kind"] == "action"] == ["plowing"]
-    assert foils == foil_claims(ID_GRAPH, pool, seed="1:video:0", entities=2, actions=1)
+    assert foils == foil_claims(ID_GRAPH, pool, "video", seed="1:video:0", entities=2, actions=1)
+
+
+def test_foil_pool_picks_what_sorting_every_scene_picked():
+    """The shared pool draws the same foils as the per-scene sorted list it replaced."""
+    rng = random.Random(0)
+    words = [f"{'Wd' if n % 7 == 0 else 'wd'}{n}" for n in range(60)]
+    vocabulary = {
+        f"v{video}": {"entities": set(rng.sample(words, 12)), "actions": set(rng.sample(words, 9))}
+        for video in range(8)
+    }
+    pool = FoilPool(vocabulary)
+    for cid, own in vocabulary.items():
+        others = {key: set().union(*(v[key] for other, v in vocabulary.items() if other != cid))
+                  for key in FoilPool.KEYS}
+        for scene in range(5):
+            graph = {
+                "entities": [{"id": "a", "name": name.upper(), "attributes": []}
+                             for name in rng.sample(sorted(own["entities"]), 3)],
+                "actions": [{"action": phrase} for phrase in rng.sample(sorted(own["actions"]), 2)],
+            }
+            draws = random.Random(f"s:{cid}:{scene}")
+            expected = []
+            for key, field, count in (("entities", "name", 2), ("actions", "action", 3)):
+                taken = {item[field].casefold() for item in graph[key]}
+                rest = sorted(value for value in others[key] if value.casefold() not in taken)
+                expected += draws.sample(rest, min(count, len(rest)))
+            foils = foil_claims(graph, pool, cid, seed=f"s:{cid}:{scene}", entities=2, actions=3)
+            assert [foil["value"] for foil in foils] == expected
+
 
 
 def test_agreement_is_one_for_identical_graphs_and_zero_when_missing():

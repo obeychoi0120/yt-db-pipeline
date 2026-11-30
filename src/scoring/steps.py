@@ -10,7 +10,7 @@ from extraction.graph_warnings import blocking_tags
 from extraction.step_support import visual_rows
 from pipeline_logging import log_step_start
 from pipeline_runtime import scene_arm
-from scoring.claims import UNITS, foil_claims, graph_claims
+from scoring.claims import UNITS, FoilPool, foil_claims, graph_claims
 from scoring.d3_client import judge_name, open_judge
 from scoring.questions import STATE, claim_score, question, unit_scores
 from visual_sampling import timestamp_stem
@@ -116,13 +116,13 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
     }
     _drop_stale_scores(output_dir, identity)
     # Names and phrases of every other video are the foil pool of one video.
-    vocabulary = {
+    foil_pool = FoilPool({
         cid: {
             "entities": {e["name"] for g in scenes.values() for e in g["entities"]},
             "actions": {a["action"] for g in scenes.values() for a in g["actions"]},
         }
         for cid, scenes in graphs.items()
-    }
+    })
     rows, pending, tasks = {}, {}, []
     for visual in visuals:
         cid = visual["content_id"]
@@ -130,10 +130,6 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
         cached = {}
         if path.is_file() and not force:
             cached = {row["scene_idx"]: row for row in read_jsonl(path)}
-        pool = {
-            key: set().union(*(v[key] for other, v in vocabulary.items() if other != cid))
-            for key in ("entities", "actions")
-        }
         frames = keyframe_paths(visual) if graphs[cid] else {}
         rows[cid], pending[cid] = [], 0
         for scene_idx, graph in sorted(graphs[cid].items()):
@@ -144,7 +140,7 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
                 rows[cid].append(saved)
                 continue
             foils = foil_claims(
-                graph, pool, seed=f"{settings['foil_seed']}:{cid}:{scene_idx}",
+                graph, foil_pool, cid, seed=f"{settings['foil_seed']}:{cid}:{scene_idx}",
                 entities=settings["foil_entities"], actions=settings["foil_actions"],
             )
             questions = {

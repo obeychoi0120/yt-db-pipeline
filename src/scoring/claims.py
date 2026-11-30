@@ -9,6 +9,8 @@ so attributes and roles are not claims of their own. An action's parent is its a
 from __future__ import annotations
 
 import random
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 
 MEDIA = {
     "live_action": "Real people, objects or places filmed with a camera",
@@ -66,17 +68,72 @@ def graph_claims(graph: dict) -> list[dict]:
     return claims
 
 
-def foil_claims(graph: dict, pool: dict, *, seed: str, entities: int = 1, actions: int = 0):
+class _Without(Sequence):
+    """A sorted list with some positions left out, without copying the list."""
+
+    def __init__(self, items: list[str], skipped: set[int]) -> None:
+        self.items, self.skipped = items, sorted(skipped)
+
+    def __len__(self) -> int:
+        return len(self.items) - len(self.skipped)
+
+    def __getitem__(self, index: int) -> str:
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        for position in self.skipped:
+            if position > index:
+                break
+            index += 1
+        return self.items[index]
+
+
+class FoilPool:
+    """Entity names and action phrases of every video, sorted once for the whole run.
+
+    One scene's foil candidates are what the other videos say, minus what the scene itself
+    says. Sorting that list again for each scene made a 1000-video run spend hours before the
+    first request, so a scene only lists the positions to leave out of the shared list.
+    """
+
+    KEYS = ("entities", "actions")
+
+    def __init__(self, vocabulary: dict[str, dict[str, set[str]]]) -> None:
+        self.items, self.folded, self.only = {}, {}, {}
+        for key in self.KEYS:
+            videos = Counter(value for words in vocabulary.values() for value in set(words[key]))
+            items = sorted(videos)
+            position = {value: index for index, value in enumerate(items)}
+            folded = defaultdict(list)
+            for index, value in enumerate(items):
+                folded[value.casefold()].append(index)
+            self.items[key], self.folded[key] = items, folded
+            # Values no other video has are not in that video's pool.
+            self.only[key] = {
+                cid: {position[value] for value in set(words[key]) if videos[value] == 1}
+                for cid, words in vocabulary.items()
+            }
+
+    def candidates(self, cid: str, key: str, own: set[str]) -> Sequence[str]:
+        """Sorted values of the videos other than cid whose casefolded form is not in own."""
+        skipped = set(self.only[key].get(cid, ()))
+        for value in own:
+            skipped.update(self.folded[key].get(value, ()))
+        return _Without(self.items[key], skipped)
+
+
+def foil_claims(
+    graph: dict, pool: FoilPool, cid: str, *, seed: str, entities: int = 1, actions: int = 0
+):
     """Claims taken from other videos; a reliable judge rejects them.
 
-    ``pool`` holds entity names and action phrases of the other videos. Names and phrases
-    already in this graph are never used.
+    ``pool`` holds entity names and action phrases of every video; those of ``cid`` itself and
+    names and phrases already in this graph are never used.
     """
     rng = random.Random(seed)
     own_names = {entity["name"].casefold() for entity in graph["entities"]}
     own_actions = {action["action"].casefold() for action in graph["actions"]}
-    names = sorted(name for name in pool["entities"] if name.casefold() not in own_names)
-    phrases = sorted(phrase for phrase in pool["actions"] if phrase.casefold() not in own_actions)
+    names = pool.candidates(cid, "entities", own_names)
+    phrases = pool.candidates(cid, "actions", own_actions)
     foils = [
         {"id": f"foil:entity:{index}", "unit": "foil", "kind": "entity", "value": name,
          "attributes": []}
