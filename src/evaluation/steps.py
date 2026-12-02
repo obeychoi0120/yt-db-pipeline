@@ -7,7 +7,7 @@ from evaluation.agreement import (
 from extraction.step_support import visual_rows
 from pipeline_logging import log_step_start
 from scoring.claims import FORMATS, MEDIA, UNITS
-from scoring.report import bootstrap_interval, model_summary, video_means
+from scoring.report import UNIT_LABELS, bootstrap_interval, model_summary, video_means
 from scoring.steps import usable_scenes
 
 DEFAULTS = {"match_threshold": 0.8}
@@ -152,11 +152,11 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         except (RuntimeError, OSError):
             scores[model] = None
     if any(scores.values()):
-        lines += ["| 모델 | 채점한 장면 | Context | Entity | Action |",
-                  "| --- | --- | --- | --- | --- |"]
+        lines += ["| 모델 | 채점한 장면 | " + " | ".join(UNIT_LABELS[u] for u in UNITS) + " |",
+                  "| --- | --- | " + " | ".join("---" for _ in UNITS) + " |"]
         for model in models:
             s = scores[model]
-            lines.append(f"| {model} | – | – | – | – |" if s is None else
+            lines.append(f"| {model} | – | " + " | ".join("–" for _ in UNITS) + " |" if s is None else
                          f"| {model} | {s['scored_scenes']} | "
                          + " | ".join(_cell(s["units"][unit]) for unit in UNITS) + " |")
         lines += ["", "d3 점수는 `python -m scoring score`로 채점해 둔 장면 중 "

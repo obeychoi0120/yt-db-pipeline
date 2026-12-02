@@ -146,10 +146,14 @@ UMD 라벨 행(`labels.jsonl`, 영상당 한 행)은 `content_id, query_category
 | Context | medium, format | 프롬프트의 값 중 선택 | 그래프가 고른 값의 확률 |
 | Context | topic | 없음 / 부수적 / 주제 척도 | 기대값 ÷ 2 |
 | Entity | 엔티티 하나 (속성 포함) | 지지 / 불일치 / 판단 불가 | "지지" 확률 |
-| Action | 행동 하나 (actor, target, tool, place 포함) | 지지 / 불일치 / 판단 불가 | "지지" 확률 × actor 엔티티 점수 |
+| Action | 행동 하나 (actor가 그 동작을 하는가) | 지지 / 불일치 / 판단 불가 | "지지" 확률 × actor 엔티티 점수 |
+| Role | 행동의 target, tool, place 하나씩 | 지지 / 불일치 / 판단 불가 | "지지" 확률 × 그 행동의 점수 |
 
-- d3는 질문마다 키프레임을 다시 읽으므로 채점 시간은 질문 수에 비례합니다. 그래서 속성은 엔티티 질문에, 역할은 행동 질문에 합쳐 묻습니다. 속성이나 역할 하나가 틀리면 그 엔티티나 행동 전체의 점수가 낮아집니다.
-- 역할이 `none`이거나 `unknown`이면 행동 질문에 넣지 않습니다.
+- 속성은 엔티티 질문에 합쳐 묻습니다. 속성 하나가 틀리면 그 엔티티 전체의 점수가 낮아집니다.
+- 역할은 행동과 따로 묻습니다. 대상이나 장소가 틀려도 동작이 맞으면 Action 점수는 유지되고, 어느 역할이 틀렸는지가 Role에 드러납니다. Role은 그 행동의 점수(행동 확률 × actor 점수)를 넘지 못합니다.
+- 역할이 `none`이거나 `unknown`이면 묻지 않습니다.
+- 질문 수는 장면당 역할 수만큼 늘어납니다(R02 기준 장면당 약 3개). Gemini Decisions API는 키프레임을 요청당 한 번만 과금하므로 입력 토큰이 수 % 늘고, d3는 질문마다 키프레임을 다시 읽으므로 채점 시간이 질문 수에 비례해 늘어납니다.
+- 예전 채점(`d3-claims/v2`까지)은 역할을 행동 질문 하나에 합쳐 물었습니다. 그 점수와는 Action의 뜻이 달라 비교할 수 없고, 다시 채점하면 기존 점수 파일은 지워집니다.
 - 다른 영상에서 가져온 미끼 엔티티(장면당 1개)로 Judge의 오탐률을 함께 잽니다.
 - 재현율은 비교한 모델들의 검증된 주장을 모은 합집합을 기준으로 합니다. 사람이 만든 정답이 아닙니다.
 
@@ -174,20 +178,27 @@ The images are chronological keyframes sampled from one 30-second segment of a v
 | topic | topic마다 | `How central is this topic to the segment: "{topic}"?` | 3단계 척도: `Not shown in the segment` / `Shown but incidental` / `A main subject of the segment` | 기대값 ÷ 2 (0, 0.5, 1) |
 | 엔티티 | 엔티티마다 | 속성이 없으면 `Is this visible in at least one keyframe: {이름}?`<br>속성이 있으면 `Is this visible in at least one keyframe, matching the whole description: {이름} ({속성}; {속성})?` | 판정 3개 | `supported` 확률 |
 | 행동 | 행동마다 | 아래 여러 줄 문장 | 판정 3개 | `supported` 확률 × actor 엔티티 점수 |
+| 역할 | 행동의 target·tool·place마다 | 아래 여러 줄 문장 | 판정 3개 | `supported` 확률 × 그 행동의 점수 |
 | 미끼 엔티티 | 장면당 1 | 엔티티 질문과 같은 문장. 이름은 다른 영상의 엔티티에서 뽑음 | 판정 3개 | 점수에 넣지 않고 오탐률로만 집계 |
 
-행동 질문은 그래프가 엔티티를 지정한 역할만 줄로 붙입니다. 역할이 `none`이거나 `unknown`이면 그 줄을 넣지 않습니다.
+행동 질문은 actor와 동작만 묻습니다.
 
 ```text
-Do the keyframes show this action with every listed detail correct?
+Do the keyframes show this actor doing this action?
 Actor: {actor 이름 (속성; 속성)}
 Action: "{행동}"
-Acted on: {target}
-Tool or means: {tool}
-Place: {place}
 ```
 
-**판정 3개**는 엔티티, 행동, 미끼 질문에서 같습니다.
+역할 질문은 그래프가 엔티티를 지정한 역할마다 하나씩 만듭니다. 역할이 `none`이거나 `unknown`이면 만들지 않습니다. 마지막 줄은 역할에 따라 `Is this what the action is done to`(target), `Is this the tool or means used for the action`(tool), `Is this the place where the action happens`(place)로 시작합니다.
+
+```text
+The keyframes may show this action:
+Actor: {actor 이름 (속성; 속성)}
+Action: "{행동}"
+Is this what the action is done to: {target 이름 (속성; 속성)}?
+```
+
+**판정 3개**는 엔티티, 행동, 역할, 미끼 질문에서 같습니다.
 
 | 키 | 선택지 설명 |
 | --- | --- |
@@ -227,11 +238,14 @@ actor_1 - plating - target_1; none; unknown
 | `entity:actor_1` | `Is this visible in at least one keyframe, matching the whole description: woman (striped apron)?` |
 | `entity:target_1` | `Is this visible in at least one keyframe, matching the whole description: salmon fillet (raw)?` |
 | `entity:tool_1` | `Is this visible in at least one keyframe: long knife?` |
-| `action:0` | `Do the keyframes show this action with every listed detail correct?`<br>`Actor: woman (striped apron)`<br>`Action: "slicing thinly"`<br>`Acted on: salmon fillet (raw)`<br>`Tool or means: long knife` |
-| `action:1` | `Do the keyframes show this action with every listed detail correct?`<br>`Actor: woman (striped apron)`<br>`Action: "plating"`<br>`Acted on: salmon fillet (raw)` |
+| `action:0` | `Do the keyframes show this actor doing this action?`<br>`Actor: woman (striped apron)`<br>`Action: "slicing thinly"` |
+| `role:0:target` | `The keyframes may show this action:`<br>`Actor: woman (striped apron)`<br>`Action: "slicing thinly"`<br>`Is this what the action is done to: salmon fillet (raw)?` |
+| `role:0:tool` | `The keyframes may show this action:`<br>`Actor: woman (striped apron)`<br>`Action: "slicing thinly"`<br>`Is this the tool or means used for the action: long knife?` |
+| `action:1` | `Do the keyframes show this actor doing this action?`<br>`Actor: woman (striped apron)`<br>`Action: "plating"` |
+| `role:1:target` | `The keyframes may show this action:`<br>`Actor: woman (striped apron)`<br>`Action: "plating"`<br>`Is this what the action is done to: salmon fillet (raw)?` |
 | `foil:entity:0` | `Is this visible in at least one keyframe: elephant?` (다른 영상에서 뽑은 이름) |
 
-`action:0`의 place는 `unknown`, `action:1`의 tool은 `none`이라 해당 줄이 빠졌습니다.
+`action:0`의 place는 `unknown`, `action:1`의 tool은 `none`, place는 `unknown`이라 그 역할 질문은 없습니다.
 
 ### 재현율 질문 (`scoring coverage`)
 

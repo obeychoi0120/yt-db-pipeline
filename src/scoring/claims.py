@@ -1,9 +1,10 @@
 """Split one scene graph into atomic claims a decision model can check.
 
 Units follow the fields that are embedded downstream: Context (medium, format, topics),
-Entity (one claim per entity, its attributes included) and Action (one claim per action,
-its target, tool and place included). The judge reads every keyframe again for each claim,
-so attributes and roles are not claims of their own. An action's parent is its actor.
+Entity (one claim per entity, its attributes included), Action (one claim per action: its
+actor doing it) and Role (one claim per target, tool or place an action names). A claim
+counts for no more than its parent: an action's parent is its actor, a role's is its action.
+Roles are claims of their own so that a wrong target does not hide a right action.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ FORMATS = {
     "unknown": "Cannot be determined",
 }
 ROLES = ("target", "tool", "place")
-UNITS = ("context", "entity", "action")
+UNITS = ("context", "entity", "action", "role")
 
 
 def describe(entity: dict) -> str:
@@ -57,14 +58,20 @@ def graph_claims(graph: dict) -> list[dict]:
         })
     for index, action in enumerate(graph["actions"]):
         actor = entities.get(action["actor"])
-        # A role the graph leaves unknown or states as none adds nothing to check.
-        roles = {role: describe(entities[action[role]]) for role in ROLES
-                 if action[role] not in (None, "unknown")}
+        actor_text = describe(actor) if actor else None
         claims.append({
             "id": f"action:{index}", "unit": "action", "kind": "action", "value": action["action"],
-            "actor": describe(actor) if actor else None, **roles,
-            **({"parent": f"entity:{actor['id']}"} if actor else {}),
+            "actor": actor_text, **({"parent": f"entity:{actor['id']}"} if actor else {}),
         })
+        for role in ROLES:
+            # A role the graph leaves unknown or states as none adds nothing to check.
+            if action[role] in (None, "unknown"):
+                continue
+            claims.append({
+                "id": f"role:{index}:{role}", "unit": "role", "kind": role,
+                "value": describe(entities[action[role]]), "actor": actor_text,
+                "action": action["action"], "parent": f"action:{index}",
+            })
     return claims
 
 

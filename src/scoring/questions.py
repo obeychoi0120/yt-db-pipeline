@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from scoring.claims import FORMATS, MEDIA
+from scoring.claims import FORMATS, MEDIA, ROLES
 
 STATE = (
     "The images are chronological keyframes sampled from one 30-second segment of a video. "
@@ -13,7 +13,12 @@ VERDICT = {
     "contradicted": "No, the keyframes show this is wrong or absent",
     "cannot_tell": "The keyframes do not show enough to decide",
 }
-ROLE_LABELS = {"target": "Acted on", "tool": "Tool or means", "place": "Place"}
+ROLE_QUESTIONS = {
+    "target": "Is this what the action is done to",
+    "tool": "Is this the tool or means used for the action",
+    "place": "Is this the place where the action happens",
+}
+assert tuple(ROLE_QUESTIONS) == ROLES
 CENTRALITY = ["Not shown in the segment", "Shown but incidental", "A main subject of the segment"]
 
 
@@ -42,10 +47,13 @@ def question(claim: dict) -> dict | None:
             return _verdict("Is this visible in at least one keyframe, matching the whole "
                             f"description: {value} ({'; '.join(claim['attributes'])})?")
         return _verdict(f"Is this visible in at least one keyframe: {value}?")
-    lines = ["Do the keyframes show this action with every listed detail correct?",
-             f"Actor: {claim.get('actor') or 'someone or something'}", f"Action: \"{value}\""]
-    lines += [f"{label}: {claim[role]}" for role, label in ROLE_LABELS.items() if claim.get(role)]
-    return _verdict("\n".join(lines))
+    actor = f"Actor: {claim.get('actor') or 'someone or something'}"
+    if kind in ROLE_QUESTIONS:
+        return _verdict("The keyframes may show this action:\n"
+                        f"{actor}\nAction: \"{claim['action']}\"\n"
+                        f"{ROLE_QUESTIONS[kind]}: {value}?")
+    return _verdict(f"Do the keyframes show this actor doing this action?\n{actor}\n"
+                    f"Action: \"{value}\"")
 
 
 def claim_score(claim: dict, answer: dict | None) -> dict:

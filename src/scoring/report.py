@@ -8,7 +8,15 @@ import numpy as np
 
 from artifact_io import atomic_write_json, read_json, read_jsonl
 from pipeline_logging import log_step_start
-from scoring.claims import UNITS
+from scoring.claims import ROLES, UNITS
+
+UNIT_LABELS = {"context": "Context", "entity": "Entity", "action": "Action", "role": "Role"}
+
+
+def unit_header(first: str) -> list[str]:
+    """The header rows of a table with one column per unit."""
+    return [f"| {first} | " + " | ".join(UNIT_LABELS[unit] for unit in UNITS) + " |",
+            "| --- | " + " | ".join("---" for _ in UNITS) + " |"]
 
 
 def load_rows(directory) -> list[dict]:
@@ -82,6 +90,18 @@ def model_summary(context, model, split=None) -> dict:
     summary["claims"] = len(claims)
     summary["claims_per_scene"] = len(claims) / len(rows)
     summary["abstain_mean"] = sum(abstain) / len(abstain) if abstain else None
+    # Each role on its own: p is the judge's answer, effective also counts the action and actor.
+    summary["roles"] = {}
+    for role in ROLES:
+        scored = [claim for claim in claims
+                  if claim["kind"] == role and claim["unit"] == "role" and claim.get("p") is not None]
+        if scored:
+            effective = [claim["effective"] for claim in scored if claim.get("effective") is not None]
+            summary["roles"][role] = {
+                "count": len(scored), "mean_p": sum(c["p"] for c in scored) / len(scored),
+                "mean_effective": sum(effective) / len(effective) if effective else None,
+                "abstain": sum(c.get("abstain", 0.0) for c in scored) / len(scored),
+            }
     summary["foils"] = {}
     for kind in ("entity", "action"):
         values = [f["p"] for row in rows for f in row["foils"]
@@ -105,12 +125,17 @@ def model_summary(context, model, split=None) -> dict:
 
 
 def claim_text(claim: dict) -> str:
-    """One claim as the report shows it: an entity with its attributes, an action with its roles."""
+    """One claim as the report shows it: an entity with its attributes, an action with its
+    actor, a role with its action."""
     if claim["kind"] == "entity" and claim.get("attributes"):
         return f"{claim['value']} ({'; '.join(claim['attributes'])})"
     if claim["kind"] == "action":
-        roles = [f"{role}: {claim[role]}" for role in ("target", "tool", "place") if claim.get(role)]
+        # Scores made before roles were claims of their own keep the roles on the action.
+        roles = [f"{role}: {claim[role]}" for role in ROLES if claim.get(role)]
         return " / ".join([claim.get("actor") or "unknown", str(claim["value"]), *roles])
+    if claim["kind"] in ROLES:
+        return " / ".join([claim.get("actor") or "unknown", str(claim.get("action")),
+                           f"{claim['kind']}: {claim['value']}"])
     return str(claim["value"])
 
 
@@ -144,14 +169,26 @@ def write_report(context, *, targets, split=None):
     lines = [
         f"# d3 채점 보고서 ({context.run_id}" + (f", {split}" if split else "") + ")", "",
         "장면 그래프를 주장 단위로 나눠 d3 Decision 모델이 키프레임과 대조한 결과입니다. "
-        "점수는 주장이 맞을 확률의 평균입니다. 엔티티는 속성까지, 행동은 대상·도구·장소까지 "
-        "한 주장으로 묻고, 행동에는 actor 엔티티의 점수를 곱했습니다. "
+        "점수는 주장이 맞을 확률의 평균입니다. 엔티티는 속성까지 한 주장으로 묻습니다. "
+        "행동(Action)은 actor가 그 동작을 하는지만 묻고 actor 엔티티의 점수를 곱했습니다. "
+        "대상·도구·장소(Role)는 역할마다 따로 묻고 그 행동의 점수를 곱했습니다. "
         "괄호는 영상 단위 bootstrap 95% 구간입니다(영상 2개 미만이면 생략).", "",
-        "## 단위별 정밀도", "",
-        "| 모델 | Context | Entity | Action |", "| --- | --- | --- | --- |",
+        "## 단위별 정밀도", "", *unit_header("모델"),
     ]
     for model, summary in summaries.items():
         lines.append(f"| {model} | " + " | ".join(_cell(summary["units"][u]) for u in UNITS) + " |")
+    if any(summary["roles"] for summary in summaries.values()):
+        lines += ["", "## 역할별 점수", "",
+                  "판정 확률은 Judge가 그 역할 질문에 답한 값이고, 유효 점수는 여기에 행동과 actor의 "
+                  "점수를 곱한 값입니다.", "",
+                  "| 모델 | 역할 | 개수 | 평균 판정 확률 | 평균 유효 점수 | 평균 기권 확률 |",
+                  "| --- | --- | --- | --- | --- | --- |"]
+        for model, summary in summaries.items():
+            for role, item in summary["roles"].items():
+                effective = ("–" if item["mean_effective"] is None
+                             else f"{item['mean_effective']:.3f}")
+                lines.append(f"| {model} | {role} | {item['count']} | {item['mean_p']:.3f} | "
+                             f"{effective} | {item['abstain']:.3f} |")
     lines += ["", "## 채점 범위", "",
               "| 모델 | 저장된 장면 | 사용 가능 장면 | 채점한 장면 | 장면당 주장 수 | 평균 기권 확률 |",
               "| --- | --- | --- | --- | --- | --- |"]
@@ -171,8 +208,7 @@ def write_report(context, *, targets, split=None):
               "우연히 실제로 화면에 있는 대상이 뽑힐 수 있어 0이 되지는 않습니다.", ""]
     differences = {}
     if len(models) >= 2:
-        lines += ["## 같은 영상 쌍 비교", "",
-                  "| 비교 | Context | Entity | Action |", "| --- | --- | --- | --- |"]
+        lines += ["## 같은 영상 쌍 비교", "", *unit_header("비교")]
         for index, first in enumerate(models):
             for second in models[index + 1:]:
                 diff = paired_difference(summaries[first], summaries[second])

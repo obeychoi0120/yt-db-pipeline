@@ -96,7 +96,7 @@ scoring:
 
 finetuning:
   min_scene_score: null      # drop teacher scenes whose mean unit score is below this
-  score_units: [context, entity, action]
+  score_units: [context, entity, action]   # units averaged into the scene score; role is also scored
 
 evaluation:
   bge_path: /path/to/models/bge-large-en-v1.5   # text encoder of the teacher agreement

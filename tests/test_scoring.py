@@ -38,17 +38,22 @@ def test_name_form_rejects_duplicate_names():
         serialize_graph(graph, "name")
 
 
-def test_claims_fold_attributes_and_roles_into_their_parent():
+def test_attributes_fold_into_entities_and_roles_are_claims_of_their_action():
     claims = {claim["id"]: claim for claim in graph_claims(ID_GRAPH)}
+    # unknown (place of both actions) and an explicit none (tool of action 1) are not checked
     assert set(claims) == {"medium", "format", "topic:0", "topic:1", "entity:actor_1",
-                           "entity:target_1", "entity:tool_1", "action:0", "action:1"}
-    assert {claim["unit"] for claim in claims.values()} == {"context", "entity", "action"}
+                           "entity:target_1", "entity:tool_1", "action:0", "action:1",
+                           "role:0:target", "role:0:tool", "role:1:target"}
+    assert {claim["unit"] for claim in claims.values()} == {"context", "entity", "action", "role"}
     assert claims["entity:actor_1"]["attributes"] == ["striped apron"]
-    assert claims["action:0"]["parent"] == "entity:actor_1"
-    assert claims["action:0"]["target"] == "salmon fillet (raw)"
-    assert claims["action:0"]["tool"] == "long knife"
-    assert "place" not in claims["action:0"]  # unknown is not checked
-    assert "tool" not in claims["action:1"]  # neither is an explicit none
+    assert claims["action:0"] == {
+        "id": "action:0", "unit": "action", "kind": "action", "value": "slicing thinly",
+        "actor": "woman (striped apron)", "parent": "entity:actor_1"}
+    assert claims["role:0:tool"] == {
+        "id": "role:0:tool", "unit": "role", "kind": "tool", "value": "long knife",
+        "actor": "woman (striped apron)", "action": "slicing thinly", "parent": "action:0"}
+    assert claims["role:1:target"]["value"] == "salmon fillet (raw)"
+    assert claims["role:1:target"]["parent"] == "action:1"
 
 
 def test_questions_and_scores():
@@ -59,13 +64,21 @@ def test_questions_and_scores():
     assert question(by_id["entity:tool_1"])["instructions"] == (
         "Is this visible in at least one keyframe: long knife?")
     assert question(by_id["action:0"])["instructions"] == (
-        "Do the keyframes show this action with every listed detail correct?\n"
-        "Actor: woman (striped apron)\nAction: \"slicing thinly\"\n"
-        "Acted on: salmon fillet (raw)\nTool or means: long knife")
-    assert question(by_id["action:1"])["instructions"].endswith(
-        "Action: \"plating\"\nActed on: salmon fillet (raw)")
-    assert set(question(by_id["action:0"])["criteria"]) == {
-        "supported", "contradicted", "cannot_tell"}
+        "Do the keyframes show this actor doing this action?\n"
+        "Actor: woman (striped apron)\nAction: \"slicing thinly\"")
+    context = ("The keyframes may show this action:\n"
+               "Actor: woman (striped apron)\nAction: \"slicing thinly\"\n")
+    assert question(by_id["role:0:target"])["instructions"] == (
+        context + "Is this what the action is done to: salmon fillet (raw)?")
+    assert question(by_id["role:0:tool"])["instructions"] == (
+        context + "Is this the tool or means used for the action: long knife?")
+    assert question({"kind": "place", "value": "kitchen", "actor": None, "action": "plating"})[
+        "instructions"] == ("The keyframes may show this action:\nActor: someone or something\n"
+                            "Action: \"plating\"\nIs this the place where the action happens: "
+                            "kitchen?")
+    for claim_id in ("action:0", "role:0:target"):
+        assert set(question(by_id[claim_id])["criteria"]) == {
+            "supported", "contradicted", "cannot_tell"}
     assert question({"kind": "format", "value": "news"}) is None
     assert claim_score({"kind": "format", "value": "news"}, None)["p"] == 0.0
     verdict = {"type": "choice", "choice": "supported",
@@ -85,6 +98,30 @@ def test_an_action_counts_no_more_than_its_actor():
     scores = unit_scores(claims)
     assert scores["entity"]["score"] == pytest.approx(0.5)
     assert scores["action"]["score"] == pytest.approx(0.4)
+
+
+def test_a_role_counts_no_more_than_its_action_and_actor():
+    claims = [
+        {"id": "entity:a", "unit": "entity", "p": 0.5},
+        {"id": "action:0", "unit": "action", "p": 0.8, "parent": "entity:a"},
+        {"id": "role:0:target", "unit": "role", "p": 0.5, "parent": "action:0"},
+        {"id": "role:0:place", "unit": "role", "p": 1.0, "parent": "action:0"},
+    ]
+    scores = unit_scores(claims)
+    assert scores["action"] == {"score": pytest.approx(0.4), "claims": 1}
+    assert scores["role"] == {"score": pytest.approx(0.3), "claims": 2}
+    assert claims[2]["effective"] == pytest.approx(0.2)
+
+
+def test_report_shows_roles_one_by_one():
+    from scoring.report import claim_text, unit_header
+
+    assert unit_header("모델") == ["| 모델 | Context | Entity | Action | Role |",
+                                  "| --- | --- | --- | --- | --- |"]
+    role = {"kind": "tool", "unit": "role", "value": "long knife", "actor": "woman",
+            "action": "slicing thinly"}
+    assert claim_text(role) == "woman / slicing thinly / tool: long knife"
+    assert claim_text({"kind": "action", "value": "plating", "actor": None}) == "unknown / plating"
 
 
 def test_foils_come_from_other_videos_only():
@@ -237,4 +274,4 @@ def test_video_line_averages_unit_scores_over_scenes():
                     "action": {"score": 0.5}}, "foils": [{"p": None}]},
     ]
     assert video_line("vid", rows, 3) == (
-        "[SCORE] vid: scenes=2/3 context=0.700 entity=0.800 action=0.500 foil=0.200")
+        "[SCORE] vid: scenes=2/3 context=0.700 entity=0.800 action=0.500 role=– foil=0.200")
