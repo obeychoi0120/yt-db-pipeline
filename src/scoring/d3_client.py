@@ -130,8 +130,12 @@ class D3ServerPool:
         self._executor.shutdown(wait=exc_type is None, cancel_futures=True)
 
 
-def open_judge(context, settings: dict, *, server: str | None, log=print):
-    """The d3 judge: a vllm-sr server when --d3-server is given, else one model per GPU."""
+def open_judge(context, settings: dict, *, judge: str = "d3", server: str | None, log=print):
+    """The judge: the Gemini Decisions API, a vllm-sr d3 server, or one d3 model per GPU."""
+    if judge == "gemini":
+        from scoring.gemini_judge import GeminiJudgePool
+
+        return GeminiJudgePool(context, log=log)
     if server:
         return D3ServerPool(server, model=settings["server_model"],
                             concurrency=settings["server_concurrency"], log=log)
@@ -140,8 +144,17 @@ def open_judge(context, settings: dict, *, server: str | None, log=print):
     return D3WorkerPool(context.step_path("scoring", "d3_path"), batch_size=settings["batch_size"], log=log)
 
 
-def judge_name(context, settings: dict, *, server: str | None) -> str:
+def judge_backend(*, judge: str = "d3", server: str | None) -> str:
+    """Where the judge ran, recorded next to the scores."""
+    return "gemini-api" if judge == "gemini" else server or "in-process"
+
+
+def judge_name(context, settings: dict, *, judge: str = "d3", server: str | None) -> str:
     """Part of the scoring identity: the same d3 weights reuse their scores on either backend."""
+    if judge == "gemini":
+        from extraction.decision_model_api import decision_settings
+
+        return decision_settings(context)["model_id"]
     if server and not settings.get("d3_path"):
         return settings["server_model"]
     return str(context.step_path("scoring", "d3_path"))

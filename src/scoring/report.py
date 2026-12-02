@@ -134,8 +134,9 @@ def _cell(interval, signed=False):
     return text
 
 
-def write_report(context, *, models, split=None):
-    log_step_start(context, "report", models=models, output_dir=context.reports_dir,
+def write_report(context, *, targets, split=None):
+    models = list(targets)
+    log_step_start(context, "report", targets=models, output_dir=context.reports_dir,
                    **({"split": split} if split else {}))
     summaries = {model: model_summary(context, model, split) for model in models}
     coverage_path = context.run_root / "scoring" / "coverage" / "summary.json"

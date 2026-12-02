@@ -18,10 +18,12 @@ conda activate $MAIN_ENV
 
 RUN_ID=R01
 PROMPT=prompts/scene_graph_v8_2.md
-# d3 채점 방식: vllm-sr 서버를 먼저 띄웠으면 첫 줄, 서버 없이 GPU마다 모델을 직접 올리려면 둘째 줄
+# 채점 Judge: vllm-sr 서버의 d3는 첫 줄, GPU마다 d3를 직접 올리려면 둘째 줄,
+# Gemini Decisions API(GPU 불필요, 장면당 약 1원)는 셋째 줄. Judge를 바꾸면 기존 점수는 다시 채점됩니다.
 #   서버 실행 (다른 터미널): vllm-sr serve vllm-sr/d3-mini -e -dp 4 --device-ids 0,1,2,3 --startup-timeout 7200
-D3="--d3-server http://localhost:8899"
-# D3=""
+JUDGE="--d3-server http://localhost:8899"
+# JUDGE=""
+# JUDGE="--judge gemini"
 
 # 1. Preparation: manifest, 분할, 다운로드, 키프레임
 python -m preparation make-split
@@ -35,16 +37,16 @@ python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --mo
 # python -m extraction classify-umd-categories --run-id $RUN_ID
 
 # 3. Scoring: 교사는 전체(5단계 점수 필터에 필요), 비교와 보고서는 val
-python -m scoring score --run-id $RUN_ID --model gemini $D3
-python -m scoring score --run-id $RUN_ID --model gemma4_e2b --split val $D3
-python -m scoring coverage --run-id $RUN_ID --models gemini gemma4_e2b --split val $D3
-python -m scoring report --run-id $RUN_ID --models gemini gemma4_e2b --split val
+python -m scoring score --run-id $RUN_ID --target gemini $JUDGE
+python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split val $JUDGE
+python -m scoring coverage --run-id $RUN_ID --targets gemini gemma4_e2b --split val $JUDGE
+python -m scoring report --run-id $RUN_ID --targets gemini gemma4_e2b --split val
 
 # 4. 프롬프트 개선: 3단계 val 보고서를 보고 수동으로 진행. 고친 프롬프트는 새 RUN_ID로 2단계부터 다시
 
 # 5-1. LoRA 데이터: train·val의 교사 장면 중 점수 0.7 미만은 제외
 python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --min-scene-score 0.7
-python -m finetuning model-view --output artifacts/models/gemma4_e2b_view
+python -m finetuning model-view --output artifacts/runs/$RUN_ID/models/gemma4_e2b_view
 
 # 5-2. LoRA 학습과 병합: ms-swift가 있는 FT_ENV에서 실행
 #   GPU는 CUDA_VISIBLE_DEVICES 또는 train_lora.sh의 --gpus 0,1로 정합니다(vllm-sr이 쓰는 GPU는 빼기).
@@ -61,8 +63,8 @@ conda activate $MAIN_ENV
 #   (gemma4_e2b와 같은 설정에 path만 병합한 모델 디렉터리로)
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b --split test
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b_lora --split test
-python -m scoring score --run-id $RUN_ID --model gemma4_e2b --split test $D3
-python -m scoring score --run-id $RUN_ID --model gemma4_e2b_lora --split test $D3
-python -m scoring coverage --run-id $RUN_ID --models gemini gemma4_e2b gemma4_e2b_lora --split test $D3
-python -m scoring report --run-id $RUN_ID --models gemma4_e2b gemma4_e2b_lora --split test
+python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split test $JUDGE
+python -m scoring score --run-id $RUN_ID --target gemma4_e2b_lora --split test $JUDGE
+python -m scoring coverage --run-id $RUN_ID --targets gemini gemma4_e2b gemma4_e2b_lora --split test $JUDGE
+python -m scoring report --run-id $RUN_ID --targets gemma4_e2b gemma4_e2b_lora --split test
 python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test

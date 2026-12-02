@@ -53,14 +53,12 @@ class DecisionClient:
         self.input_tokens = 0
         self._lock = threading.Lock()
 
-    def choose(
-        self, images: Sequence[dict[str, str]], instructions: str, options: dict[str, str]
-    ) -> tuple[str, float, dict[str, float]]:
-        questions = {"q": {"type": "choice", "instructions": instructions, "criteria": options}}
+    def decide(self, input: Sequence[dict[str, str]], questions: dict[str, dict]) -> Any:
+        """One request: every question is answered over the same input, which is billed once."""
         for attempt in range(RESOURCE_EXHAUSTED_MAX_ATTEMPTS):
             try:
                 response = self.client.decisions.create(
-                    model=self.model_id, input=list(images), questions=questions,
+                    model=self.model_id, input=list(input), questions=questions,
                     api_version=API_VERSION,
                 )
                 break
@@ -74,6 +72,13 @@ class DecisionClient:
         if tokens:
             with self._lock:
                 self.input_tokens += tokens
+        return response
+
+    def choose(
+        self, images: Sequence[dict[str, str]], instructions: str, options: dict[str, str]
+    ) -> tuple[str, float, dict[str, float]]:
+        questions = {"q": {"type": "choice", "instructions": instructions, "criteria": options}}
+        response = self.decide(images, questions)
         answer = (getattr(response, "answers", None) or {}).get("q")
         choice = getattr(answer, "choice", None)
         if choice not in options:

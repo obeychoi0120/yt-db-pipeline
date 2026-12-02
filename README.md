@@ -46,7 +46,7 @@ cp config.example.yaml config.yaml
 | `extraction.models.<이름>.mm_processor_kwargs` | vLLM 모델의 이미지 처리 인자. Gemma는 `max_soft_tokens: 140`(키프레임당 120토큰) |
 | `extraction.models.<이름>.scene_max_new_tokens` | 모델별 장면당 출력 토큰 한도 |
 | `extraction.models.<이름>.threads` | Gemini 모델의 동시 요청 수(기본 32) |
-| `scoring.d3_path` | d3 Judge 체크포인트 경로. `--d3-server`만 쓰면 없어도 됩니다 |
+| `scoring.d3_path` | d3 Judge 체크포인트 경로. `--d3-server`나 `--judge gemini`만 쓰면 없어도 됩니다 |
 | `evaluation.bge_path` | 교사 일치도에 쓰는 BGE 인코더 경로 |
 | `extraction.decision_model` | IAB·세그먼트·UMD 분류(Decisions API)용. `model_id`(기본 `gemini-decision-1`), `threads`(동시에 분류할 장면 수, 기본 16) |
 
@@ -58,7 +58,7 @@ cp config.example.yaml config.yaml
 export PYTHONPATH=src
 RUN_ID=R01_v8_2
 PROMPT=prompts/scene_graph_v8_2.md
-D3="--d3-server http://localhost:8899"   # 서버 없이 GPU마다 d3를 올리려면 D3=""
+JUDGE="--d3-server http://localhost:8899"   # GPU마다 d3를 올리려면 JUDGE="", Gemini Decisions API는 JUDGE="--judge gemini"
 
 # 1. Preparation (Run과 무관하게 한 번)
 python -m preparation make-split            # 목록을 읽어 manifest.csv와 splits.csv를 씀 (--csv-file로 다른 목록)
@@ -77,10 +77,10 @@ python -m extraction extract-segment-gt --run-id $RUN_ID --segments data/audienc
 python -m extraction classify-umd-categories --run-id $RUN_ID
 
 # 3. Scoring: 교사는 전체(5단계 점수 필터에 필요), 비교와 보고서는 val
-python -m scoring score --run-id $RUN_ID --model gemini $D3
-python -m scoring score --run-id $RUN_ID --model gemma4_e2b --split val $D3
-python -m scoring coverage --run-id $RUN_ID --models gemini gemma4_e2b --split val $D3
-python -m scoring report --run-id $RUN_ID --models gemini gemma4_e2b --split val
+python -m scoring score --run-id $RUN_ID --target gemini $JUDGE
+python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split val $JUDGE
+python -m scoring coverage --run-id $RUN_ID --targets gemini gemma4_e2b --split val $JUDGE
+python -m scoring report --run-id $RUN_ID --targets gemini gemma4_e2b --split val
 
 # 5. LoRA
 python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --min-scene-score 0.7
@@ -95,8 +95,8 @@ conda activate vc_cloud
 # 6. 최종 평가 (test): config.yaml의 extraction.models에 gemma4_e2b_lora(backend: vllm, 병합 모델 path)를 추가한 뒤
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b --split test
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b_lora --split test
-python -m scoring score --run-id $RUN_ID --model gemma4_e2b --split test $D3
-python -m scoring score --run-id $RUN_ID --model gemma4_e2b_lora --split test $D3
+python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split test $JUDGE
+python -m scoring score --run-id $RUN_ID --target gemma4_e2b_lora --split test $JUDGE
 python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test
 ```
 
@@ -109,7 +109,8 @@ python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_l
 - `make-split`은 영상 목록을 읽어 `manifest.csv`(content_id, url)를 다시 쓰고 분할을 배정합니다. 따로 manifest를 만드는 단계는 없습니다. 목록을 고쳤으면 `make-split`만 다시 돌리면 됩니다.
 - `splits.csv`가 있으면 기존 배정은 바뀌지 않고 새 영상만 배정됩니다. 목록에서 뺀 영상은 manifest와 splits에서 함께 빠집니다.
 - 분할은 용도를 나눠 씁니다. val은 프롬프트 개선, train·val은 LoRA 학습, test는 최종 평가에만 씁니다. 프롬프트를 고칠 때 test 결과를 보지 않습니다.
-- `$D3`는 d3 채점 방식입니다. `D3="--d3-server http://localhost:8899"`이면 vLLM Semantic Router 서버에 질문을 보내고, `D3=""`이면 GPU마다 d3를 직접 올립니다. 서버는 다른 터미널에서 먼저 띄웁니다: `vllm-sr serve vllm-sr/d3-mini -e -dp 4 --device-ids 0,1,2,3 --startup-timeout 7200`. 같은 d3 가중치이므로 두 방식은 채점 결과를 서로 재사용합니다(서버의 요청 배치로 확률이 거의 같은 판정 일부가 바뀔 수 있습니다).
+- `$JUDGE`는 채점 Judge입니다. `JUDGE="--d3-server http://localhost:8899"`이면 vLLM Semantic Router 서버의 d3에 질문을 보내고, `JUDGE=""`이면 GPU마다 d3를 직접 올립니다. 서버는 다른 터미널에서 먼저 띄웁니다: `vllm-sr serve vllm-sr/d3-mini -e -dp 4 --device-ids 0,1,2,3 --startup-timeout 7200`. 같은 d3 가중치이므로 두 방식은 채점 결과를 서로 재사용합니다(서버의 요청 배치로 확률이 거의 같은 판정 일부가 바뀔 수 있습니다).
+- `JUDGE="--judge gemini"`이면 GPU 없이 Gemini Decisions API(`extraction.decision_model`의 `model_id`·`threads`, `cloud.gemini_api.api_key`)가 채점합니다. 장면 하나가 요청 하나이고 키프레임은 질문 수와 관계없이 한 번만 과금되어, 키프레임 6장에 질문 13개 안팎이면 장면당 입력 약 8,000 토큰입니다(`gemini-decision-1` 기준 약 1원). 실행이 끝나면 쓴 입력 토큰 합계를 출력합니다. d3와 Gemini의 점수는 서로 비교할 수 없으므로, Judge를 바꾸면 그 대상의 기존 점수를 지우고 다시 채점합니다. 비교할 대상은 모두 같은 Judge로 채점하세요.
 - `train_lora.sh`는 GPU마다 학습 프로세스를 하나씩 띄웁니다(DDP). 쓸 GPU는 `--gpus 0,1`로 정하고, 빼면 `CUDA_VISIBLE_DEVICES`, 그것도 없으면 전체 GPU를 씁니다. vllm-sr이 쓰는 GPU는 빼고 지정하세요. GPU 수와 관계없이 전체 batch는 16입니다.
 - `scoring report`와 `evaluation compare`의 `--split`은 그 분할의 영상만 집계합니다. 빼면 채점한 장면 전체를 합칩니다.
 - `evaluation compare` 보고서의 "medium·format 정확도"는 교사의 medium·format을 정답으로 본 장면 단위 정확도와 macro-F1, 값별 F1, 자주 틀리는 조합(교사 → 학생)입니다. 정확도는 값이 그대로 같은 비율이고, 값별 F1과 macro-F1은 프롬프트 목록의 값으로만 계산합니다(목록 밖의 값은 `(목록 밖)` 한 줄로 묶음). 학생 그래프가 없는 장면은 오답으로 셉니다. "교사 일치도" 표의 medium·format 일치는 같은 값을 영상별로 평균한 것입니다.

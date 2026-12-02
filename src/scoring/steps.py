@@ -11,7 +11,7 @@ from extraction.step_support import visual_rows
 from pipeline_logging import log_step_start
 from pipeline_runtime import scene_arm
 from scoring.claims import UNITS, FoilPool, foil_claims, graph_claims
-from scoring.d3_client import judge_name, open_judge
+from scoring.d3_client import judge_backend, judge_name, open_judge
 from scoring.questions import STATE, claim_score, question, unit_scores
 from visual_sampling import timestamp_stem
 
@@ -25,6 +25,23 @@ DEFAULTS = {
 
 def scoring_settings(context) -> dict:
     return {**DEFAULTS, **(context.config.get("scoring") or {})}
+
+
+# Settings of one judge only; the log of a run shows those of the judge it uses.
+IN_PROCESS_KEYS = ("d3_path", "batch_size")
+SERVER_KEYS = ("server_model", "server_concurrency")
+
+
+def logged_settings(context, settings: dict, *, judge: str, server: str | None) -> dict:
+    """The scoring settings that apply to this run's judge, for the step log."""
+    shown = {key: value for key, value in settings.items()
+             if key not in IN_PROCESS_KEYS + SERVER_KEYS}
+    if judge == "gemini":
+        from extraction.decision_model_api import decision_settings
+
+        return {"threads": decision_settings(context)["threads"], **shown}
+    keys = SERVER_KEYS if server else IN_PROCESS_KEYS
+    return {**{key: settings[key] for key in keys if key in settings}, **shown}
 
 
 def usable_scenes(path: Path) -> tuple[dict[int, dict], int]:
@@ -93,14 +110,19 @@ def _drop_stale_scores(output_dir, identity: dict) -> None:
     path.unlink()
 
 
-def score_graphs(context, *, model, split=None, limit=None, force=False, d3_server=None):
+def score_graphs(context, *, target, split=None, limit=None, force=False, judge="d3",
+                 d3_server=None):
+    """Score the scene graphs extracted by `target` with the d3 or Gemini judge."""
     settings = scoring_settings(context)
-    judge = judge_name(context, settings, server=d3_server)
-    output_dir = context.scoring_dir(model)
-    log_step_start(context, "score", model=model, d3=d3_server or judge, output_dir=output_dir,
+    backend = judge_backend(judge=judge, server=d3_server)
+    judge_id = judge_name(context, settings, judge=judge, server=d3_server)
+    output_dir = context.scoring_dir(target)
+    log_step_start(context, "score", target=target, judge=judge_id, backend=backend,
+                   output_dir=output_dir,
                    force=force, **({"split": split} if split else {}),
-                   **({"limit": limit} if limit else {}), **settings)
-    scene_dir = context.scene_dir(model)
+                   **({"limit": limit} if limit else {}),
+                   **logged_settings(context, settings, judge=judge, server=d3_server))
+    scene_dir = context.scene_dir(target)
     visuals = visual_rows(context, split=split, limit=limit)
     graphs, stored_rows = {}, 0
     for visual in visuals:
@@ -109,9 +131,9 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
         )
         stored_rows += count
     if not stored_rows:
-        raise RuntimeError(f"no extracted scenes for {model}: {scene_dir}")
+        raise RuntimeError(f"no extracted scenes for {target}: {scene_dir}")
     identity = {
-        "version": SCORING_VERSION, "judge": judge, "state": STATE,
+        "version": SCORING_VERSION, "judge": judge_id, "state": STATE,
         "foils": {key: settings[key] for key in ("foil_seed", "foil_entities", "foil_actions")},
     }
     _drop_stale_scores(output_dir, identity)
@@ -166,7 +188,7 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
             target.unlink(missing_ok=True)
 
     failures = 0
-    with tqdm(total=len(tasks), desc=f"score {scene_arm(model)}", unit="scene",
+    with tqdm(total=len(tasks), desc=f"score {scene_arm(target)}", unit="scene",
               smoothing=0, dynamic_ncols=True) as bar:  # ETA from the whole-run average
 
         def receive(event):
@@ -174,7 +196,7 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
             cid, scene_idx, claims, foils = meta[event["task_id"]]
             if "error" in event:
                 failures += 1
-                tqdm.write(f"[d3] {event['task_id']} failed: {event['error']}")
+                tqdm.write(f"[judge] {event['task_id']} failed: {event['error']}")
             else:
                 for claim in [*claims, *foils]:
                     claim.update(claim_score(claim, event["answers"].get(claim["id"])))
@@ -193,14 +215,15 @@ def score_graphs(context, *, model, split=None, limit=None, force=False, d3_serv
 
         output_dir.mkdir(parents=True, exist_ok=True)
         if tasks:
-            with open_judge(context, settings, server=d3_server, log=tqdm.write) as pool:
+            with open_judge(context, settings, judge=judge, server=d3_server,
+                            log=tqdm.write) as pool:
                 pool.run(tasks, receive)
     for cid in rows:
         if pending[cid] == 0:
             publish(cid)
     atomic_write_json(
         output_dir / "scoring_identity.json",
-        {**identity, "backend": d3_server or "in-process", "videos": len(visuals), "stored_scene_rows": stored_rows,
+        {**identity, "backend": backend, "videos": len(visuals), "stored_scene_rows": stored_rows,
          "usable_scenes": sum(len(v) for v in graphs.values()),
          "scored_scenes": sum(len(v) for v in rows.values()), "reused_scenes": reused},
         durable=True,

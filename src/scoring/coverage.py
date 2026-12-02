@@ -13,7 +13,7 @@ from artifact_io import atomic_write_json, atomic_write_jsonl, read_jsonl
 from extraction.semantic_graph.serialize import serialize_graph
 from extraction.step_support import visual_rows
 from pipeline_logging import log_step_start
-from scoring.d3_client import open_judge
+from scoring.d3_client import judge_backend, judge_name, open_judge
 from scoring.steps import scoring_settings, usable_scenes
 
 REFERENCE_KINDS = ("entity", "action", "topic")
@@ -31,13 +31,18 @@ def reference_text(claim: dict) -> str:
     return f"the {claim['kind']}: {claim['value']}"
 
 
-def coverage(context, *, models, split=None, limit=None, threshold=None, d3_server=None):
+def coverage(context, *, targets, split=None, limit=None, threshold=None, judge="d3",
+             d3_server=None):
+    models = list(targets)
     if len(models) < 2:
-        raise ValueError("coverage compares at least two models")
+        raise ValueError("coverage compares at least two targets")
     settings = scoring_settings(context)
     threshold = settings.get("reference_threshold", 0.7) if threshold is None else threshold
     output_root = context.run_root / "scoring" / "coverage"
-    log_step_start(context, "coverage", models=models, threshold=threshold, output_dir=output_root,
+    log_step_start(context, "coverage", targets=models,
+                   judge=judge_name(context, settings, judge=judge, server=d3_server),
+                   backend=judge_backend(judge=judge, server=d3_server), threshold=threshold,
+                   output_dir=output_root,
                    **({"split": split} if split else {}), **({"limit": limit} if limit else {}))
     visuals = visual_rows(context, split=split, limit=limit)
     tasks, results = [], {model: {} for model in models}
@@ -94,7 +99,7 @@ def coverage(context, *, models, split=None, limit=None, threshold=None, d3_serv
             row = owners[event["task_id"]]
             if "error" in event:
                 failures += 1
-                tqdm.write(f"[d3] {event['task_id']} failed: {event['error']}")
+                tqdm.write(f"[judge] {event['task_id']} failed: {event['error']}")
             else:
                 for key, answer in event["answers"].items():
                     row["items"][int(key)]["covered"] = (
@@ -103,7 +108,8 @@ def coverage(context, *, models, split=None, limit=None, threshold=None, d3_serv
             bar.update(1)
 
         if tasks:
-            with open_judge(context, settings, server=d3_server, log=tqdm.write) as pool:
+            with open_judge(context, settings, judge=judge, server=d3_server,
+                            log=tqdm.write) as pool:
                 pool.run(tasks, receive)
     summary = {"models": list(models), "threshold": threshold, "recall": {}}
     for model in models:

@@ -162,7 +162,7 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         lines += ["", "d3 점수는 `python -m scoring score`로 채점해 둔 장면 중 "
                   + (f"{split} 분할" if split else "전체") + "의 값입니다."]
     else:
-        lines.append("채점 결과가 없습니다. `python -m scoring score --model <모델>`을 먼저 실행하세요.")
+        lines.append("채점 결과가 없습니다. `python -m scoring score --target <모델>`을 먼저 실행하세요.")
     lines.append("")
     name = "evaluation_" + "__".join(models) + (f"_{split}" if split else "")
     context.reports_dir.mkdir(parents=True, exist_ok=True)
