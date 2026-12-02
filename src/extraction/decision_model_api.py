@@ -32,6 +32,25 @@ NONE = "none"
 MAX_OPTIONS = 255
 
 
+def _is_rate_limited(exc: Exception) -> bool:
+    """429: the Decisions API errors carry it as status_code, the other Gemini errors as code."""
+    return getattr(exc, "status_code", None) == 429 or _is_resource_exhausted(exc)
+
+
+# The service answers 503 (and other 5xx) for a moment under load, and a connection can drop:
+# such a request is sent again after each of these waits, then fails like any other error.
+UNAVAILABLE_STATUSES = {500, 502, 503, 504, 529}
+UNAVAILABLE_ERRORS = {"APIConnectionError", "APITimeoutError"}
+UNAVAILABLE_RETRY_DELAYS_SECONDS = (2, 5, 10, 20, 30)
+
+
+def _is_unavailable(exc: Exception) -> bool:
+    """A failure of the service or the connection, not of the request itself."""
+    if getattr(exc, "status_code", None) in UNAVAILABLE_STATUSES:
+        return True
+    return any(cls.__name__ in UNAVAILABLE_ERRORS for cls in type(exc).__mro__)
+
+
 class DecisionClient:
     """One single-select question per call against the Gemini Developer API."""
 
@@ -55,7 +74,8 @@ class DecisionClient:
 
     def decide(self, input: Sequence[dict[str, str]], questions: dict[str, dict]) -> Any:
         """One request: every question is answered over the same input, which is billed once."""
-        for attempt in range(RESOURCE_EXHAUSTED_MAX_ATTEMPTS):
+        unavailable = exhausted = 0
+        while True:
             try:
                 response = self.client.decisions.create(
                     model=self.model_id, input=list(input), questions=questions,
@@ -63,11 +83,17 @@ class DecisionClient:
                 )
                 break
             except Exception as exc:
-                if attempt + 1 == RESOURCE_EXHAUSTED_MAX_ATTEMPTS or not _is_resource_exhausted(
-                    exc
+                if _is_unavailable(exc) and unavailable < len(UNAVAILABLE_RETRY_DELAYS_SECONDS):
+                    delay = UNAVAILABLE_RETRY_DELAYS_SECONDS[unavailable]
+                    unavailable += 1
+                elif _is_rate_limited(exc) and (
+                    exhausted + 1 < RESOURCE_EXHAUSTED_MAX_ATTEMPTS
                 ):
+                    delay = RESOURCE_EXHAUSTED_RETRY_DELAY_SECONDS
+                    exhausted += 1
+                else:
                     raise
-                time.sleep(RESOURCE_EXHAUSTED_RETRY_DELAY_SECONDS)
+                time.sleep(delay)
         tokens = getattr(getattr(response, "usage", None), "total_input_tokens", None)
         if tokens:
             with self._lock:

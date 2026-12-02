@@ -139,3 +139,68 @@ def test_the_step_log_shows_only_the_settings_of_the_judge_in_use():
     assert d3_keys & set(server) == {"server_model", "server_concurrency"}
     local = logged_settings(context, settings, judge="d3", server=None)
     assert d3_keys & set(local) == {"d3_path", "batch_size"}
+
+
+class Unavailable(Exception):
+    status_code = 503
+
+
+class BadRequest(Exception):
+    status_code = 400
+
+
+class FlakyDecisions:
+    """Raises the queued errors in turn, then answers."""
+
+    def __init__(self, errors):
+        self.errors, self.calls = list(errors), 0
+
+    def create(self, **_):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return SimpleNamespace(answers={}, usage=SimpleNamespace(total_input_tokens=7))
+
+
+def decision_client(monkeypatch, errors):
+    from extraction import decision_model_api as api
+
+    waits = []
+    monkeypatch.setattr(api.time, "sleep", waits.append)
+    decisions = FlakyDecisions(errors)
+    client = api.DecisionClient(api_key="k", model_id="m", client=SimpleNamespace(decisions=decisions))
+    return client, decisions, waits
+
+
+def test_an_unavailable_service_is_asked_again(monkeypatch):
+    client, decisions, waits = decision_client(monkeypatch, [Unavailable(), Unavailable()])
+    client.decide([], {"q": CHOICE})
+    assert decisions.calls == 3 and waits == [2, 5] and client.input_tokens == 7
+
+
+def test_retries_end_and_a_bad_request_is_never_retried(monkeypatch):
+    from extraction.decision_model_api import UNAVAILABLE_RETRY_DELAYS_SECONDS as delays
+
+    client, decisions, waits = decision_client(monkeypatch, [Unavailable()] * 10)
+    with pytest.raises(Unavailable):
+        client.decide([], {"q": CHOICE})
+    assert decisions.calls == len(delays) + 1 and waits == list(delays)
+
+    client, decisions, waits = decision_client(monkeypatch, [BadRequest()])
+    with pytest.raises(BadRequest):
+        client.decide([], {"q": CHOICE})
+    assert decisions.calls == 1 and waits == []
+
+
+def test_a_rate_limited_request_waits_once_then_fails(monkeypatch):
+    class RateLimited(Exception):
+        status_code = 429
+
+    client, decisions, waits = decision_client(monkeypatch, [RateLimited()])
+    client.decide([], {"q": CHOICE})
+    assert decisions.calls == 2 and waits == [30]
+
+    client, decisions, waits = decision_client(monkeypatch, [RateLimited(), RateLimited()])
+    with pytest.raises(RateLimited):
+        client.decide([], {"q": CHOICE})
+    assert decisions.calls == 2
