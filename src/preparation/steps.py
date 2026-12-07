@@ -48,11 +48,15 @@ def make_split(context, *, csv_file=None, force=False, **_):
     return {"failure_count": 0}
 
 
-def download(context, *, limit=None, content_ids=None, **_):
+def download(context, *, limit=None, content_ids=None, fhd=False, limit_per_genre=None,
+             **_):
     settings = download_settings(context.config)
     shown = {key: value for key, value in settings.items() if key != "cookies_file"}
     shown["proxy"] = shown_proxy(settings["proxy"])
-    log_step_start(context, "download-videos", data_root=context.data_root,
+    if fhd:
+        shown["height"] = 1080
+    log_step_start(context, "download-videos", data_root=context.data_root, fhd=fhd,
+                   limit_per_genre=limit_per_genre,
                    cookies=bool(settings["cookies_file"]), **shown)
     rows = read_manifest_rows(context.manifest_path)
     if content_ids:
@@ -63,9 +67,11 @@ def download(context, *, limit=None, content_ids=None, **_):
         rows = [by_id[cid] for cid in content_ids]
     if limit is not None:
         rows = rows[:limit]
-    result = download_videos(context, rows, settings=settings)
+    result = download_videos(context, rows, settings=settings, fhd=fhd,
+                             limit_per_genre=limit_per_genre)
     print(f"[DOWNLOAD] present={result['present']} downloaded={result['downloaded']} "
-          f"failed={result['failed']}", flush=True)
+          f"skipped={result['skipped']} failed={result['failed']} "
+          f"over_limit={result['over_limit']}", flush=True)
     return {"failure_count": result["failed"]}
 
 

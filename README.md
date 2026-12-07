@@ -38,7 +38,7 @@ cp config.example.yaml config.yaml
 | `cloud.vertex_api` | Vertex AI 접속 정보(`project_id`, `location`). `backend: gemini`인 생성 모델이 모두 같이 씀 |
 | `cloud.gemini_api` | Gemini Developer API 키(`api_key`, `config.yaml`에만 둠). IAB·세그먼트·UMD 분류(Decisions API)가 같이 씀 |
 | `preparation.video_list` | `make-split`이 읽는 영상 목록(`--csv-file`로 바꿀 수 있음). `Name`, `URL` 열이 있는 CSV(다른 열은 무시, 예: `data/video_list_umd_1000_261127.csv`)나 `Category_001.mp4 https://…` 줄로 된 TXT. 번호는 카테고리마다 001부터 세고, TXT의 `[Category]` 헤더는 없어도 된다. 예전 `001_Category001 https://…` 형식도 읽는다 |
-| `preparation.data_root` | 내려받은 영상(`videos/`)과 메타데이터(`metadata/`)를 둘 위치 |
+| `preparation.data_root` | 내려받은 영상(`videos/`)과 메타데이터(`metadata/`)를 둘 위치. `download-videos --fhd`의 1080p 영상은 `videos_1080p/`, `metadata_1080p/`에 따로 둠 |
 | `preparation.download` | 선호 해상도(`height`, 기본 360), 쿠키 파일 경로, 대기 시간 |
 | `extraction.umd` | UMD 분류용(`classify-umd-categories`). `classes`(분류표 CSV), `max_frames`(영상당 보낼 키프레임 수, 기본 50), `low_confidence`(경고 기준, 기본 0.3), `threads`(동시에 분류할 영상 수, 기본 8). 모델은 `extraction.decision_model`, API 키는 `cloud.gemini_api`를 같이 씀 |
 | `preparation.download.proxy`, `ca_cert_file`, `no_check_certificates` | 사내망용. 프록시 주소와 프록시의 CA 인증서를 주거나, 인증서 검사를 끕니다(`SSL: CERTIFICATE_VERIFY_FAILED`가 날 때) |
@@ -62,7 +62,7 @@ JUDGE="--d3-server http://localhost:8899"   # GPU마다 d3를 올리려면 JUDGE
 
 # 1. Preparation (Run과 무관하게 한 번)
 python -m preparation make-split            # 목록을 읽어 manifest.csv와 splits.csv를 씀 (--csv-file로 다른 목록)
-python -m preparation download-videos
+python -m preparation download-videos       # --fhd: 1080p를 videos_1080p/에 따로 받음 (1080p가 없는 영상은 건너뜀), --limit-per-genre N: 장르마다 N개까지만
 python -m preparation extract-keyframes
 
 # 2. Extraction: 교사는 전체, 학생은 val (프롬프트 개선용)
@@ -119,6 +119,7 @@ python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_l
 
 ```text
 <data_root>/videos/<content_id>.mp4, metadata/<content_id>.json
+<data_root>/videos_1080p/<content_id>.mp4, metadata_1080p/<content_id>.json   # download-videos --fhd
 artifacts/preparation/manifest.csv, splits.csv
 artifacts/preparation/resized_keyframes/640_360/<content_id>/<SSSS>.png   # 초 4자리, 소수가 있으면 <SSSS>_<십분의 일초>.png
 artifacts/preparation/source_assets/<content_id>/timestamp_fixed_30s.json

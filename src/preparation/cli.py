@@ -22,14 +22,27 @@ def main(argv: list[str] | None = None) -> int:
         "--force", action="store_true",
         help="make-split: reassign every video. extract-keyframes: extract again.",
     )
+    parser.add_argument(
+        "--fhd", action="store_true",
+        help="download-videos: 1080p copies into <data_root>/videos_1080p; a video without "
+        "a 1080p format is skipped.",
+    )
+    parser.add_argument(
+        "--limit-per-genre", type=int,
+        help="download-videos: stop downloading a genre (Action_and_Thriller, ...) once it "
+        "has N videos, counting the ones already there.",
+    )
     args = parser.parse_args(argv)
     try:
         if args.limit is not None and args.limit <= 0:
             raise ValueError("--limit must be a positive integer")
+        if args.limit_per_genre is not None and args.limit_per_genre <= 0:
+            raise ValueError("--limit-per-genre must be a positive integer")
         result = STEP_HANDLERS[args.step](
             RunContext.load(),
             csv_file=args.csv_file, limit=args.limit,
-            content_ids=args.content_ids, force=args.force,
+            content_ids=args.content_ids, force=args.force, fhd=args.fhd,
+            limit_per_genre=args.limit_per_genre,
         )
         if result.get("failure_count", 0):
             raise RuntimeError(f"{result['failure_count']} video(s) failed; rerun to retry")

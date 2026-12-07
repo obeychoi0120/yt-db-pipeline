@@ -112,6 +112,77 @@ def test_format_selector_prefers_requested_height():
     assert format_selector(360).startswith("bv[ext=mp4][height=360]/")
 
 
+def test_fhd_download_skips_videos_without_1080p(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from preparation import download
+    from preparation.download import DOWNLOAD_DEFAULTS, FHD_FORMAT_SELECTOR, download_videos
+
+    context = SimpleNamespace(
+        videos_dir=tmp_path / "videos", metadata_dir=tmp_path / "metadata",
+        videos_1080p_dir=tmp_path / "videos_1080p",
+        metadata_1080p_dir=tmp_path / "metadata_1080p",
+    )
+    commands = []
+
+    def fake_run(command, env=None):
+        commands.append(command)
+        if command[-1] == "u-low":      # no 1080p format
+            return 1, False, True
+        if command[-1] == "u-broken":   # any other failure
+            return 1, False, False
+        (context.videos_1080p_dir / "News_001.mp4").write_bytes(b"x")
+        return 0, False, False
+
+    monkeypatch.setattr(download, "run_ytdlp", fake_run)
+    monkeypatch.setattr(download, "valid_video", lambda path: path.is_file())
+    rows = [{"content_id": "News_001", "url": "u-fhd"},
+            {"content_id": "News_002", "url": "u-low"},
+            {"content_id": "News_003", "url": "u-broken"}]
+    settings = {**DOWNLOAD_DEFAULTS, "sleep_seconds": 0}
+    result = download_videos(context, rows, settings=settings, fhd=True)
+
+    assert {k: result[k] for k in ("present", "downloaded", "skipped", "failed")} == {
+        "present": 0, "downloaded": 1, "skipped": 1, "failed": 1}
+    assert result["failures"] == [{"content_id": "News_003", "reason": "download_failed"}]
+    assert all(c[c.index("-f") + 1] == FHD_FORMAT_SELECTOR for c in commands)
+    assert str(context.videos_1080p_dir / "News_001.%(ext)s") in commands[0]
+    assert not context.videos_dir.exists()
+
+
+def test_limit_per_genre_counts_present_videos_and_makes_up_for_failures(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from preparation import download
+    from preparation.download import DOWNLOAD_DEFAULTS, download_videos
+
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    context = SimpleNamespace(videos_dir=videos, metadata_dir=tmp_path / "metadata")
+    ids = ["News_001_a", "News_002_b", "News_003_c", "News_004_d",
+           "Sports_001_e", "Sports_002_f", "Sports_003_g"]
+    (videos / "News_003_c.mp4").write_bytes(b"x")     # already there, counts toward News
+    tried = []
+
+    def fake_run(command, env=None):
+        cid = command[-1]
+        tried.append(cid)
+        if cid == "Sports_001_e":
+            return 1, False, False
+        (videos / f"{cid}.mp4").write_bytes(b"x")
+        return 0, False, False
+
+    monkeypatch.setattr(download, "run_ytdlp", fake_run)
+    monkeypatch.setattr(download, "valid_video", lambda path: path.is_file())
+    rows = [{"content_id": cid, "url": cid} for cid in ids]
+    result = download_videos(context, rows, settings={**DOWNLOAD_DEFAULTS, "sleep_seconds": 0},
+                             limit_per_genre=2)
+
+    assert tried == ["News_001_a", "Sports_001_e", "Sports_002_f", "Sports_003_g"]
+    assert {k: result[k] for k in ("present", "downloaded", "failed", "over_limit")} == {
+        "present": 1, "downloaded": 3, "failed": 1, "over_limit": 2}
+
+
 def test_six_keyframes_per_thirty_second_window():
     windows = build_fixed_windows(65, scene_duration=30, num_keyframes=6)
     assert [w["keyframe_timestamps"] for w in windows[:2]] == [

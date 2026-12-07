@@ -110,6 +110,15 @@ class RunContext:
         return self.data_root / "metadata"
 
     @property
+    def videos_1080p_dir(self) -> Path:
+        """1080p copies from download-videos --fhd; nothing else reads them."""
+        return self.data_root / "videos_1080p"
+
+    @property
+    def metadata_1080p_dir(self) -> Path:
+        return self.data_root / "metadata_1080p"
+
+    @property
     def keyframes_dir(self) -> Path:
         width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
         return self.preparation_dir / "resized_keyframes" / f"{width}_{height}"
