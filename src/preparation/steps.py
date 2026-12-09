@@ -75,8 +75,13 @@ def download(context, *, limit=None, content_ids=None, fhd=False, limit_per_genr
     return {"failure_count": result["failed"]}
 
 
-def keyframes(context, *, force=False, limit=None, content_ids=None, **_):
+def keyframes(context, *, force=False, limit=None, content_ids=None, width=None, height=None,
+              **_):
     visual = context.config["extraction"]["visual_evidence"]
+    if width is not None or height is not None:
+        # The frame folder is named after the size, so context.keyframes_dir follows.
+        config_width, config_height = visual["image_resolution"]
+        visual["image_resolution"] = [width or config_width, height or config_height]
     workers = _preparation(context).get("keyframe_workers", 4)
     log_step_start(context, "extract-keyframes", output=context.keyframes_dir, force=force,
                    workers=workers, **visual)

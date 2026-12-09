@@ -32,17 +32,28 @@ def main(argv: list[str] | None = None) -> int:
         help="download-videos: stop downloading a genre (Action_and_Thriller, ...) once it "
         "has N videos, counting the ones already there.",
     )
+    parser.add_argument(
+        "--width", type=int,
+        help="extract-keyframes: keyframe width in pixels instead of "
+        "extraction.visual_evidence.image_resolution; frames go to "
+        "resized_keyframes/<width>_<height>/.",
+    )
+    parser.add_argument("--height", type=int, help="extract-keyframes: keyframe height in pixels.")
     args = parser.parse_args(argv)
     try:
         if args.limit is not None and args.limit <= 0:
             raise ValueError("--limit must be a positive integer")
         if args.limit_per_genre is not None and args.limit_per_genre <= 0:
             raise ValueError("--limit-per-genre must be a positive integer")
+        for name in ("width", "height"):
+            value = getattr(args, name)
+            if value is not None and value <= 0:
+                raise ValueError(f"--{name} must be a positive integer")
         result = STEP_HANDLERS[args.step](
             RunContext.load(),
             csv_file=args.csv_file, limit=args.limit,
             content_ids=args.content_ids, force=args.force, fhd=args.fhd,
-            limit_per_genre=args.limit_per_genre,
+            limit_per_genre=args.limit_per_genre, width=args.width, height=args.height,
         )
         if result.get("failure_count", 0):
             raise RuntimeError(f"{result['failure_count']} video(s) failed; rerun to retry")

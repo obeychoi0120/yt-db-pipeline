@@ -63,7 +63,7 @@ JUDGE="--d3-server http://localhost:8899"   # GPU마다 d3를 올리려면 JUDGE
 # 1. Preparation (Run과 무관하게 한 번)
 python -m preparation make-split            # 목록을 읽어 manifest.csv와 splits.csv를 씀 (--csv-file로 다른 목록)
 python -m preparation download-videos       # --fhd: 1080p를 videos_1080p/에 따로 받음 (1080p가 없는 영상은 건너뜀), --limit-per-genre N: 장르마다 N개까지만
-python -m preparation extract-keyframes
+python -m preparation extract-keyframes     # --width W --height H: 설정의 image_resolution 대신 이 크기로 추출 (resized_keyframes/<W>_<H>/)
 
 # 2. Extraction: 교사는 전체, 학생은 val (프롬프트 개선용)
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemini
@@ -106,6 +106,7 @@ python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_l
 - `extract-segment-gt`는 같은 방식으로 세그먼트 표의 Segment Name 가운데 하나를 고릅니다. 표의 세그먼트 전부(31개)와 `none`을 한 질문의 선택지로 내므로 장면당 1회 호출합니다. 일반 장르와 더 구체적인 장르가 모두 맞으면(`Sports`와 `Baseball`, `Drama`와 `Crime Drama`) 구체적인 쪽을, 맞는 장르가 없으면 `none`을 고르게 합니다. 선택지 문구는 Segment Name이고, Audience Definition의 "who watch X contents"가 이름과 다르면 `Action (action or adventure)`처럼 X를 붙입니다. 표나 `model_id`가 바뀌면 기존 라벨을 지우고 다시 만듭니다.
 - `classify-umd-categories`(선택)는 영상의 키프레임 전체에서 처음과 끝을 포함해 균등 간격으로 최대 `max_frames`장(기본 50)을 골라, 한 요청에 Gemini Decisions API로 보냅니다. 50장이면 4분 10초까지는 5초 간격 그대로이고, 그보다 긴 영상은 간격이 넓어집니다. 질문은 하나이고, 선택지는 분류표의 소분류 232개 전부와 `none`입니다. 이름의 대분류(`Sports_001`의 `Sports`)는 모델에 주지 않으며, 선택지 문구는 `Law (Action and Thriller)`처럼 소속 대분류를 괄호로 붙입니다. 키프레임은 디스크의 PNG를 그대로 보냅니다. 분류표, `model_id`, `max_frames`가 바뀌면 기존 라벨을 지우고 다시 만듭니다. 키프레임이 없는 영상은 건너뛰고, 실패한 영상만 다음 실행에서 다시 묻습니다. 다른 단계는 이 결과를 쓰지 않습니다.
 - 키프레임은 30초 창을 6등분한 각 구간의 시작(0, 5, 10, …, 25초)에서 뽑습니다. 영상 끝에서 잘린 마지막 창도 같은 간격입니다(65초 영상이면 마지막 창은 60초 한 장). 예전에는 구간 가운데(2.5, 7.5, …초)였습니다. 타임스탬프 JSON이 달라지므로 다음 `extract-keyframes`에서 모든 영상이 자동으로 다시 추출되고, 예전 PNG(`0002_5.png` 등)는 지워지지 않고 남습니다. 어느 단계도 그 파일을 읽지 않으니 필요 없으면 직접 지우세요. 예전 키프레임으로 만든 그래프·점수·라벨이 있는 Run은 새 키프레임과 섞이지 않도록 새 `RUN_ID`로 추출부터 다시 돌립니다.
+- `extract-keyframes --width W --height H`는 `extraction.visual_evidence.image_resolution` 대신 그 크기로 뽑아 `resized_keyframes/<W>_<H>/`에 둡니다. 하나만 주면 나머지는 설정값입니다. 비율이 다르면 잘라내지 않고 검은 여백을 넣으며, 원본은 `videos/`의 영상입니다(`videos_1080p/`는 쓰지 않음). 이후 단계는 설정의 `image_resolution` 폴더를 읽으므로, 그 키프레임으로 추출·채점하려면 설정도 같은 값으로 바꿉니다.
 - `make-split`은 영상 목록을 읽어 `manifest.csv`(content_id, url)를 다시 쓰고 분할을 배정합니다. 따로 manifest를 만드는 단계는 없습니다. 목록을 고쳤으면 `make-split`만 다시 돌리면 됩니다.
 - `splits.csv`가 있으면 기존 배정은 바뀌지 않고 새 영상만 배정됩니다. 목록에서 뺀 영상은 manifest와 splits에서 함께 빠집니다.
 - 분할은 용도를 나눠 씁니다. val은 프롬프트 개선, train·val은 LoRA 학습, test는 최종 평가에만 씁니다. 프롬프트를 고칠 때 test 결과를 보지 않습니다.

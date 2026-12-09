@@ -259,3 +259,29 @@ def test_make_split_writes_the_manifest_from_a_csv_list(tmp_path, monkeypatch):
     assert "create-manifest" not in steps.STEP_HANDLERS
     with pytest.raises(SystemExit):
         cli.main(["create-manifest"])
+
+
+def test_keyframe_size_options_override_the_config(tmp_path, monkeypatch, capsys):
+    from pipeline_runtime import RunContext
+    from preparation import cli, steps
+
+    (tmp_path / "config.yaml").write_text(
+        "extraction:\n  visual_evidence: {image_resolution: [640, 360], scene_duration: 30, "
+        "num_keyframes: 6}\npreparation: {}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(steps, "log_step_start", lambda *args, **kwargs: None)
+    seen = []
+
+    def fake_extract(context, selected, **kwargs):
+        seen.append((context.config["extraction"]["visual_evidence"]["image_resolution"],
+                     context.keyframes_dir.name))
+        return {"videos": 0, "scenes": 0, "keyframes": 0, "new_frames": 0,
+                "missing_video": 0, "failed": 0}
+
+    monkeypatch.setattr(steps, "extract_keyframes", fake_extract)
+    for size in ({}, {"width": 1280, "height": 720}, {"height": 480}):
+        steps.keyframes(RunContext.load(root=tmp_path), content_ids=["a"], **size)
+    assert seen == [([640, 360], "640_360"), ([1280, 720], "1280_720"), ([640, 480], "640_480")]
+    assert cli.main(["extract-keyframes", "--width", "0"]) == 1
+    assert "--width must be a positive integer" in capsys.readouterr().err
