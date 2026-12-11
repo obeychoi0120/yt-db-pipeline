@@ -26,10 +26,13 @@ def prompt_examples(name):
     return graphs
 
 
-@pytest.mark.parametrize("name", ["scene_graph_v8_2.md", "scene_graph_v9_base.md"])
-def test_prompt_examples_parse_natively(name):
+@pytest.mark.parametrize(
+    ("name", "count"),
+    [("scene_graph_v8_2.md", 3), ("scene_graph_v9_base.md", 3), ("scene_graph_v10.md", 4)],
+)
+def test_prompt_examples_parse_natively(name, count):
     graphs = prompt_examples(name)
-    assert len(graphs) == 3
+    assert len(graphs) == count
     for text in graphs:
         parsed = parse_or_repair_graph(text)
         assert parsed.error is None, (text, parsed.error)

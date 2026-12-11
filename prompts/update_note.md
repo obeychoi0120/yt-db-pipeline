@@ -8,9 +8,41 @@
 
 ## scene_graph
 
-대상(최신순): [v9_extended](../prompts/scene_graph_v9_extended.md) · [v9_base](../prompts/scene_graph_v9_base.md) · [v9_short](../prompts/scene_graph_v9_short.md) → [v9(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v9.md) → [v8_2](../prompts/scene_graph_v8_2.md) → [v8](../prompts/scene_graph_v8.md) → [v7(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v7.md) → [v6(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v6.md) → [v5(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v5.md) → [v4(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v4.md)
+대상(최신순): [v10](../prompts/scene_graph_v10.md) → [v9_extended](../prompts/scene_graph_v9_extended.md) · [v9_base](../prompts/scene_graph_v9_base.md) · [v9_short](../prompts/scene_graph_v9_short.md) → [v9(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v9.md) → [v8_2](../prompts/scene_graph_v8_2.md) → [v8](../prompts/scene_graph_v8.md) → [v7(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v7.md) → [v6(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v6.md) → [v5(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v5.md) → [v4(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v4.md)
 
 **개선 흐름: 콘텐츠 맥락과 행동을 분리 → 같은 주제 안의 차별점 보존 → 행동별 역할과 불확실성 명확화 → receiver 제거로 역할 구분 부담 축소 → 이름 직접 참조와 모델 크기별 프롬프트 분리 → 규칙 문장 간소화(v10, 효과 미검증) → tool·place 라벨화와 줄 배치 템플릿(v9·v10, 효과 미검증) → 행동 반복 방지 규칙(v9·v10, 효과 미검증) → v10 tool·place 라벨 제거와 고정 두 칸(효과 미검증).**
+
+### 2026-12-11: v10 신규 (v9_short 기반, 온디바이스 Context Length 3K용)
+
+[scene_graph_v10](../prompts/scene_graph_v10.md)을 새로 만들었습니다. [v9_short](../prompts/scene_graph_v9_short.md)는 바꾸지 않았습니다. 2026-11-13에 있던 v10_core·v10_extended(삭제됨)와는 무관하며, v9_short에서 다시 출발한 파일입니다.
+
+**변경 이유.** 온디바이스 모델(VisionPsy2-850M, 키프레임 6장에 이미지 토큰 1,320개)의 Context Length를 3,072로 줄이려면 프롬프트가 약 1,200토큰 이하여야 합니다. v8_2는 1,638토큰이라 들어가지 않습니다. 사용자는 v9_short를 택했고, 검토에서 나온 허점을 보완하되 1,000토큰 이내로 유지하도록 요청했습니다. 교사는 Gemini이고 소형 VLM은 교사 출력을 따라 학습하므로 세세한 지침은 넣지 않는다는 것이 사용자 방침입니다.
+
+**v9_short → v10 차이.**
+
+| 항목 | v9_short | v10 |
+| --- | --- | --- |
+| 길이(Qwen3.5 / Gemma 토크나이저) | 956 / 949 | 981 / 974 |
+| 출력 언어 | 첫 문장의 "in English" | "Write in English only" 별도 문장 |
+| 프레임 간 동일 대상 | 규칙 없음 | 여러 프레임의 같은 사람·물체는 한 엔티티 |
+| 엔티티 순서·이름 | 규칙 없음 | 중요한 순서, 소문자 이름 |
+| 속성 | "자세와 표정은 속성" | 색·옷·재질·크기 같은 지속적인 특징. 자세와 표정은 행동이 아니라고만 명시 |
+| 사람 이름 | 보이는 역할로 이름 짓기 | 삭제(신원 추측 금지와 충돌) |
+| 행동 표기 | 엔티티 이름 없는 동사구 | -ing 동사구, 4단어 이하 |
+| 대상 없는 행동 | "대상에게 하는 일을 쓰라"와 "대상 없으면 none"이 충돌 | 대상 없는 행동 허용을 명시(`dancer - spinning - none`) |
+| 둘이 함께 하는 행동 | 한 번만 쓰라(actor 미지정) | 한 명을 actor, 다른 한 명을 target으로 한 번 |
+| 행동 순서 | 규칙 없음 | 일어난 순서 |
+| 역할 칸 값 | actor·target에 unknown 허용 | actor는 엔티티 이름. target·tool은 이름 또는 none, place는 이름 또는 unknown |
+| 형식 설명 | 줄바꿈·구분자 문단 반복 | 한 문단으로 축약 |
+| 예시 | 3개: 성게 손질, 목공, 메이크업 비교(모두 live_action) | 4개: 목공(live_action·demonstration, 번호 이름·도구), 레이싱 게임(gameplay·highlights, 대상·도구 none), 만화(animation·narrative, 둘이 함께 하는 행동·그룹 엔티티), 대시보드 화면 녹화(screen_recording·explanation, 행동 none) |
+
+상한(topics 3개·4단어, 엔티티 6개, 속성 2개·6단어, 행동 4개)과 medium·format 값 목록, 출력 줄 형식은 v9_short와 같습니다.
+
+**연동 영향.** 이름 형식이므로 v9_base와 같은 파싱 경로를 탑니다. 파서와 코드는 바꾸지 않았습니다. `tests/test_parser.py`의 프롬프트 예시 검사 대상에 v10을 추가했습니다. 기존 교사 Run(`R01_v8.2`, `R02_v8.2_1000`)은 v8_2 형식이므로 v10으로 학습하려면 교사 추출부터 다시 해야 합니다.
+
+**검증한 것.** v10 예시 4개가 `native`로 파싱되고 `prompt_form`이 `name`을 반환합니다. 토큰 수는 VisionPsy2-850M과 Gemma 4 E2B 토크나이저로 셌습니다.
+
+**미검증.** Gemini와 소형 VLM이 v10을 얼마나 잘 지키는지, v9_short·v8_2 대비 d3-mini 점수는 측정하지 않았습니다. v10으로 생성한 Run은 아직 없습니다.
 
 ### 2026-11-20: 파서 지원 범위를 v8_2·v9_base로 한정, Description·옛 Run 호환 제거
 
