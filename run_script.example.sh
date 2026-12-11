@@ -37,9 +37,9 @@ python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --mo
 # python -m extraction classify-umd-categories --run-id $RUN_ID
 
 # 3. Scoring: 교사는 전체(5단계 점수 필터에 필요), 비교와 보고서는 val
-python -m scoring score --run-id $RUN_ID --target gemini $JUDGE
-python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split val $JUDGE
-python -m scoring coverage --run-id $RUN_ID --targets gemini gemma4_e2b --split val $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemini $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b --split val $JUDGE
+python -m scoring judge-recall --run-id $RUN_ID --targets gemini gemma4_e2b --split val $JUDGE
 python -m scoring report --run-id $RUN_ID --targets gemini gemma4_e2b --split val
 
 # 4. 프롬프트 개선: 3단계 val 보고서를 보고 수동으로 진행. 고친 프롬프트는 새 RUN_ID로 2단계부터 다시
@@ -63,8 +63,8 @@ conda activate $MAIN_ENV
 #   (gemma4_e2b와 같은 설정에 path만 병합한 모델 디렉터리로)
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b --split test
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b_lora --split test
-python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split test $JUDGE
-python -m scoring score --run-id $RUN_ID --target gemma4_e2b_lora --split test $JUDGE
-python -m scoring coverage --run-id $RUN_ID --targets gemini gemma4_e2b gemma4_e2b_lora --split test $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b --split test $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b_lora --split test $JUDGE
+python -m scoring judge-recall --run-id $RUN_ID --targets gemini gemma4_e2b gemma4_e2b_lora --split test $JUDGE
 python -m scoring report --run-id $RUN_ID --targets gemma4_e2b gemma4_e2b_lora --split test
-python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test
+python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test

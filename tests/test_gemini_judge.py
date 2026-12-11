@@ -107,10 +107,11 @@ def test_the_gemini_judge_is_named_by_its_model_id():
 
 
 @pytest.mark.parametrize("argv, message", [
-    (["score", "--run-id", "T"], "score requires --target"),
-    (["coverage", "--run-id", "T"], "coverage requires --targets"),
+    (["judge-precision", "--run-id", "T"], "judge-precision requires --target"),
+    (["judge-recall", "--run-id", "T"], "judge-recall requires --targets"),
+    (["calc-f1-agreement", "--run-id", "T"], "calc-f1-agreement requires --students"),
     (["report", "--run-id", "T"], "report requires --targets"),
-    (["score", "--run-id", "T", "--target", "gemini", "--judge", "gemini",
+    (["judge-precision", "--run-id", "T", "--target", "gemini", "--judge", "gemini",
       "--d3-server", "http://localhost:8899"], "--d3-server is for --judge d3"),
 ])
 def test_cli_checks_flags(argv, message, capsys):
@@ -120,7 +121,7 @@ def test_cli_checks_flags(argv, message, capsys):
 
 def test_cli_no_longer_takes_model(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["score", "--run-id", "T", "--model", "gemini"])
+        cli.main(["judge-precision", "--run-id", "T", "--model", "gemini"])
     assert "unrecognized arguments: --model" in capsys.readouterr().err
 
 

@@ -4,6 +4,11 @@ Topics, entities and actions are free text, so items are paired by embedding sim
 the most similar pairs first, each item used once, pairs below the threshold left unmatched.
 Role links are compared on the paired actions: a link agrees when both graphs leave it
 empty in the same way or name entities that are paired with each other.
+
+An action with its actor, and each target, tool and place link, also gets an F1 of its own.
+There a student action is paired with a teacher action only when the wording is similar enough
+and the two name paired entities in that role, so the same wording under another actor or
+with another target is not a match.
 """
 
 from __future__ import annotations
@@ -11,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 
 ROLES = ("actor", "target", "tool", "place")
+LINKS = ("target", "tool", "place")
+EMPTY = (None, "unknown")
 
 
 def entity_text(entity: dict) -> str:
@@ -49,6 +56,33 @@ def _pairs(encode, student_texts, teacher_texts, threshold):
     return match_items(similarity, threshold)
 
 
+def _linked(similarity, student_actions, teacher_actions, paired, role, threshold, *,
+            both_empty=False) -> int:
+    """Action pairs whose entities in the role are paired too (or, with both_empty, are
+    left out by both graphs)."""
+    if similarity is None:
+        return 0
+    mine = [action[role] for action in student_actions]
+    theirs = [action[role] for action in teacher_actions]
+    allowed = np.array([[(both_empty and a in EMPTY) if a in EMPTY or b in EMPTY
+                         else paired.get(a) == b for b in theirs] for a in mine], dtype=bool)
+    if both_empty:
+        allowed &= np.array([[(a in EMPTY) == (b in EMPTY) for b in theirs] for a in mine])
+    return len(match_items(np.where(allowed, similarity, -1.0), threshold))
+
+
+def _link_prf(similarity, student_actions, teacher_actions, paired, role, threshold) -> dict:
+    """F1 of one role link: actions pair only where both name paired entities in the role."""
+    return _prf(_linked(similarity, student_actions, teacher_actions, paired, role, threshold),
+                sum(action[role] not in EMPTY for action in student_actions),
+                sum(action[role] not in EMPTY for action in teacher_actions))
+
+
+def _sum_prf(items) -> dict:
+    items = list(items)
+    return _prf(*(sum(item[key] for item in items) for key in ("matched", "student", "teacher")))
+
+
 def compare_graphs(student: dict, teacher: dict, encode, *, threshold: float) -> dict:
     """Agreement of one student graph with the teacher graph of the same scene."""
     result = {
@@ -62,15 +96,25 @@ def compare_graphs(student: dict, teacher: dict, encode, *, threshold: float) ->
         [entity_text(e) for e in teacher["entities"]], threshold,
     )
     result["entities"] = _prf(len(entities), len(student["entities"]), len(teacher["entities"]))
-    actions = _pairs(
-        encode, [a["action"] for a in student["actions"]],
-        [a["action"] for a in teacher["actions"]], threshold,
-    )
+    similarity = None
+    if student["actions"] and teacher["actions"]:
+        similarity = (encode([a["action"] for a in student["actions"]])
+                      @ encode([a["action"] for a in teacher["actions"]]).T)
+    actions = match_items(similarity, threshold) if similarity is not None else []
     result["actions"] = _prf(len(actions), len(student["actions"]), len(teacher["actions"]))
     paired = {
         student["entities"][row]["id"]: teacher["entities"][column]["id"]
         for row, column in entities
     }
+    # Every action counts here; two actions that both name no actor agree on the actor.
+    result["action_actor"] = _prf(
+        _linked(similarity, student["actions"], teacher["actions"], paired, "actor", threshold,
+                both_empty=True),
+        len(student["actions"]), len(teacher["actions"]))
+    for role in LINKS:
+        result[role] = _link_prf(similarity, student["actions"], teacher["actions"], paired,
+                                 role, threshold)
+    result["role"] = _sum_prf(result[role] for role in LINKS)
     agree = total = 0
     for row, column in actions:
         for role in ROLES:
@@ -90,12 +134,22 @@ def empty_agreement(teacher: dict) -> dict:
         return {"precision": 0.0, "recall": 0.0, "f1": 0.0,
                 "matched": 0, "student": 0, "teacher": count}
 
+    links = {role: zero(sum(action[role] not in EMPTY for action in teacher["actions"]))
+             for role in LINKS}
     return {
         "medium": 0.0, "format": 0.0,
         "topics": zero(len(teacher["topics"])), "entities": zero(len(teacher["entities"])),
         "actions": zero(len(teacher["actions"])), "roles": {"agreement": None, "links": 0},
+        "action_actor": zero(len(teacher["actions"])), **links,
+        "role": zero(sum(item["teacher"] for item in links.values())),
         "missing": True,
     }
+
+
+def link_f1(item: dict) -> float | None:
+    """A scene's F1 for a role link; None when neither graph has that link, so a scene with
+    no tool on either side does not count as a perfect tool score."""
+    return item["f1"] if item["student"] or item["teacher"] else None
 
 
 LABELS = ("medium", "format")

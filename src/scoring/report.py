@@ -10,13 +10,27 @@ from artifact_io import atomic_write_json, read_json, read_jsonl
 from pipeline_logging import log_step_start
 from scoring.claims import ROLES, UNITS
 
-UNIT_LABELS = {"context": "Context", "entity": "Entity", "action": "Action", "role": "Role"}
+# The score columns of every table: the four units, then each role on its own. Role is the
+# mean over the three roles together.
+COLUMNS = (*UNITS, *ROLES)
+COLUMN_LABELS = {"context": "Context", "entity": "Entity", "action": "Action-Actor",
+                 "role": "Role", "target": "Target", "tool": "Tool", "place": "Place"}
 
 
-def unit_header(first: str) -> list[str]:
-    """The header rows of a table with one column per unit."""
-    return [f"| {first} | " + " | ".join(UNIT_LABELS[unit] for unit in UNITS) + " |",
-            "| --- | " + " | ".join("---" for _ in UNITS) + " |"]
+def score_header(first: str) -> list[str]:
+    """The header rows of a table with one column per score."""
+    return [f"| {first} | " + " | ".join(COLUMN_LABELS[column] for column in COLUMNS) + " |",
+            "| --- | " + " | ".join("---" for _ in COLUMNS) + " |"]
+
+
+def scene_score(row: dict, column: str) -> float | None:
+    """One scene's score in a column: a unit's stored score, or the mean of one role's claims."""
+    if column in UNITS:
+        return (row["scores"].get(column) or {}).get("score")
+    values = [claim["effective"] for claim in row["claims"]
+              if claim.get("unit") == "role" and claim["kind"] == column
+              and claim.get("effective") is not None]
+    return sum(values) / len(values) if values else None
 
 
 def load_rows(directory) -> list[dict]:
@@ -56,6 +70,18 @@ def split_content_ids(context, split) -> set[str] | None:
     return {cid for cid, name in read_splits(context.splits_path).items() if name == split}
 
 
+def saved_judge(directory) -> str | None:
+    """The judge that made the scores of one directory, as scoring_identity.json names it."""
+    path = directory / "scoring_identity.json"
+    return (read_json(path).get("judge") if path.is_file() else None) or None
+
+
+def judge_label(names) -> str:
+    """The judges of a report in one phrase; "Judge" when none of them is recorded."""
+    known = list(dict.fromkeys(name for name in names if name))
+    return ", ".join(known) if known else "Judge"
+
+
 def model_summary(context, model, split=None) -> dict:
     directory = context.scoring_dir(model)
     rows = load_rows(directory)
@@ -64,7 +90,7 @@ def model_summary(context, model, split=None) -> dict:
         rows = [row for row in rows if row["content_id"] in selected]
     if not rows:
         where = f" in the {split} split" if split else ""
-        raise RuntimeError(f"no scores for {model}{where}; run python -m scoring score first")
+        raise RuntimeError(f"no scores for {model}{where}; run python -m scoring judge-precision first")
     # Count the extracted scenes of the same videos; scoring_identity.json only describes
     # the last scoring call, which may have covered another split.
     from scoring.steps import usable_scenes
@@ -76,15 +102,16 @@ def model_summary(context, model, split=None) -> dict:
             graphs, count = usable_scenes(path)
             stored, usable = stored + count, usable + len(graphs)
     summary = {
+        "judge": saved_judge(directory),
         "scored_scenes": len(rows),
         "stored_scene_rows": stored,
         "usable_scenes": usable,
         "units": {}, "per_video": {},
     }
-    for unit in UNITS:
-        per_video = video_means(rows, lambda row: (row["scores"].get(unit) or {}).get("score"))
-        summary["per_video"][unit] = per_video
-        summary["units"][unit] = bootstrap_interval(per_video.values())
+    for column in COLUMNS:
+        per_video = video_means(rows, lambda row: scene_score(row, column))
+        summary["per_video"][column] = per_video
+        summary["units"][column] = bootstrap_interval(per_video.values())
     claims = [claim for row in rows for claim in row["claims"]]
     abstain = [claim["abstain"] for claim in claims if "abstain" in claim]
     summary["claims"] = len(claims)
@@ -140,9 +167,9 @@ def claim_text(claim: dict) -> str:
 
 
 def paired_difference(first, second) -> dict:
-    """Per-unit mean difference (first - second) over the videos both models scored."""
+    """Per-column mean difference (first - second) over the videos both models scored."""
     result = {}
-    for unit in UNITS:
+    for unit in COLUMNS:
         a, b = first["per_video"][unit], second["per_video"][unit]
         shared = sorted(set(a) & set(b))
         result[unit] = bootstrap_interval([a[cid] - b[cid] for cid in shared])
@@ -164,21 +191,38 @@ def write_report(context, *, targets, split=None):
     log_step_start(context, "report", targets=models, output_dir=context.reports_dir,
                    **({"split": split} if split else {}))
     summaries = {model: model_summary(context, model, split) for model in models}
-    coverage_path = context.run_root / "scoring" / "coverage" / "summary.json"
+    from scoring.coverage import summary_path
+
+    coverage_path = summary_path(context, split)
     coverage = read_json(coverage_path) if coverage_path.is_file() else None
+    # A summary without "split" was written when every split shared one file: whichever split
+    # ran last is in it, so it is not shown.
+    if coverage and ("split" not in coverage or coverage["split"] != split):
+        coverage = None
+    judges = {model: summary["judge"] for model, summary in summaries.items()}
+    judge = judge_label(judges.values())
     lines = [
-        f"# d3 채점 보고서 ({context.run_id}" + (f", {split}" if split else "") + ")", "",
-        "장면 그래프를 주장 단위로 나눠 d3 Decision 모델이 키프레임과 대조한 결과입니다. "
-        "점수는 주장이 맞을 확률의 평균입니다. 엔티티는 속성까지 한 주장으로 묻습니다. "
+        f"# Judge 채점 보고서 ({context.run_id}" + (f", {split}" if split else "") + ")", "",
+        f"Judge: `{judge}`", "",
+        "장면 그래프를 주장 단위로 나눠 Judge가 키프레임과 대조한 결과입니다. "
+        "Judge 정밀도는 주장이 화면과 맞을 확률의 평균이고(맞은 개수의 비율이 아닙니다), "
+        "Judge 재현율은 모델들이 맞게 말한 내용을 그 모델의 그래프가 담은 정도입니다. "
+        "교사 그래프와 비교한 F1은 `scoring calc-f1-agreement` 보고서에 따로 있습니다. "
+        "엔티티는 속성까지 한 주장으로 묻습니다. "
         "행동(Action)은 actor가 그 동작을 하는지만 묻고 actor 엔티티의 점수를 곱했습니다. "
         "대상·도구·장소(Role)는 역할마다 따로 묻고 그 행동의 점수를 곱했습니다. "
+        "Role은 세 역할을 합친 평균이고 Target·Tool·Place는 역할별 값입니다. "
         "괄호는 영상 단위 bootstrap 95% 구간입니다(영상 2개 미만이면 생략).", "",
-        "## 단위별 정밀도", "", *unit_header("모델"),
     ]
+    if len(set(filter(None, judges.values()))) > 1:
+        lines += ["**주의:** 모델마다 Judge가 다릅니다("
+                  + ", ".join(f"{model}: {name or '기록 없음'}" for model, name in judges.items())
+                  + "). Judge가 다른 점수는 서로 비교할 수 없습니다.", ""]
+    lines += ["## Judge 정밀도", "", *score_header("모델")]
     for model, summary in summaries.items():
-        lines.append(f"| {model} | " + " | ".join(_cell(summary["units"][u]) for u in UNITS) + " |")
+        lines.append(f"| {model} | " + " | ".join(_cell(summary["units"][u]) for u in COLUMNS) + " |")
     if any(summary["roles"] for summary in summaries.values()):
-        lines += ["", "## 역할별 점수", "",
+        lines += ["", "## 역할별 Judge 정밀도", "",
                   "판정 확률은 Judge가 그 역할 질문에 답한 값이고, 유효 점수는 여기에 행동과 actor의 "
                   "점수를 곱한 값입니다.", "",
                   "| 모델 | 역할 | 개수 | 평균 판정 확률 | 평균 유효 점수 | 평균 기권 확률 |",
@@ -197,7 +241,7 @@ def write_report(context, *, targets, split=None):
         lines.append(f"| {model} | {s['stored_scene_rows']} | {s['usable_scenes']} | "
                      f"{s['scored_scenes']} | {s['claims_per_scene']:.1f} | {abstain} |")
     lines += ["", "사용 가능 장면은 파싱에 성공한 장면입니다. 파싱 실패 장면은 채점하지 않으므로, "
-              "위 정밀도는 사용 가능 장면만의 값입니다.", "",
+              "위 Judge 정밀도는 사용 가능 장면만의 값입니다.", "",
               "## 미끼 주장 (다른 영상에서 가져온 주장)", "",
               "| 모델 | 종류 | 개수 | 평균 지지 확률 | 0.5 이상 비율 |", "| --- | --- | --- | --- | --- |"]
     for model, s in summaries.items():
@@ -208,19 +252,20 @@ def write_report(context, *, targets, split=None):
               "우연히 실제로 화면에 있는 대상이 뽑힐 수 있어 0이 되지는 않습니다.", ""]
     differences = {}
     if len(models) >= 2:
-        lines += ["## 같은 영상 쌍 비교", "", *unit_header("비교")]
+        lines += ["## Judge 정밀도 차이 (같은 영상 쌍)", "", *score_header("비교")]
         for index, first in enumerate(models):
             for second in models[index + 1:]:
                 diff = paired_difference(summaries[first], summaries[second])
                 differences[f"{first} - {second}"] = diff
                 lines.append(f"| {first} − {second} | "
-                             + " | ".join(_cell(diff[u], signed=True) for u in UNITS) + " |")
+                             + " | ".join(_cell(diff[u], signed=True) for u in COLUMNS) + " |")
         lines.append("")
     if coverage and set(models) <= set(coverage["models"]):
-        lines += ["## 재현율 (합집합 기준)", "",
+        lines += ["## Judge 재현율 (합집합 기준)", "",
                   f"비교한 모델들의 주장 중 유효 점수 {coverage['threshold']} 이상인 엔티티·행동·토픽을 "
-                  "모아 기준으로 삼고, 각 모델의 그래프가 이를 담았는지 d3가 판정했습니다.", "",
-                  "| 모델 | 장면 수 | 평균 재현율 |", "| --- | --- | --- |"]
+                  "모아 기준으로 삼고, 각 모델의 그래프가 이를 담았는지 "
+                  f"{coverage.get('judge') or 'Judge'}가 판정했습니다.", "",
+                  "| 모델 | 장면 수 | Judge 재현율 |", "| --- | --- | --- |"]
         for model in models:
             item = coverage["recall"][model]
             mean = "–" if item["mean"] is None else f"{item['mean']:.3f}"
@@ -243,6 +288,6 @@ def write_report(context, *, targets, split=None):
                       {"models": summaries, "paired": differences, "coverage": coverage},
                       durable=True)
     print(f"[REPORT] {context.reports_dir / (name + '.md')}", flush=True)
-    print(json.dumps({m: {u: s["units"][u] and round(s["units"][u]["mean"], 3) for u in UNITS}
+    print(json.dumps({m: {u: s["units"][u] and round(s["units"][u]["mean"], 3) for u in COLUMNS}
                       for m, s in summaries.items()}), flush=True)
     return {"failure_count": 0}

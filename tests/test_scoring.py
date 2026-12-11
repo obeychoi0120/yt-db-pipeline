@@ -4,7 +4,9 @@ import random
 import numpy as np
 import pytest
 
-from evaluation.agreement import compare_graphs, empty_agreement, label_metrics, match_items
+from evaluation.agreement import (
+    compare_graphs, empty_agreement, label_metrics, link_f1, match_items,
+)
 from extraction.semantic_graph import parse_or_repair_graph
 from extraction.semantic_graph.serialize import prompt_form, serialize_graph
 from finetuning.dataset import build_record, scene_score
@@ -114,14 +116,47 @@ def test_a_role_counts_no_more_than_its_action_and_actor():
 
 
 def test_report_shows_roles_one_by_one():
-    from scoring.report import claim_text, unit_header
+    from scoring.report import claim_text, scene_score, score_header
 
-    assert unit_header("모델") == ["| 모델 | Context | Entity | Action | Role |",
-                                  "| --- | --- | --- | --- | --- |"]
+    assert score_header("모델") == [
+        "| 모델 | Context | Entity | Action-Actor | Role | Target | Tool | Place |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    scene = {"scores": {"role": {"score": 0.5}}, "claims": [
+        {"unit": "role", "kind": "target", "effective": 0.2},
+        {"unit": "role", "kind": "target", "effective": 0.6},
+        {"unit": "role", "kind": "place", "effective": 0.9},
+        {"unit": "action", "kind": "action", "effective": 1.0}]}
+    assert scene_score(scene, "role") == 0.5
+    assert scene_score(scene, "target") == pytest.approx(0.4)
+    assert scene_score(scene, "place") == 0.9
+    assert scene_score(scene, "tool") is None
     role = {"kind": "tool", "unit": "role", "value": "long knife", "actor": "woman",
             "action": "slicing thinly"}
     assert claim_text(role) == "woman / slicing thinly / tool: long knife"
     assert claim_text({"kind": "action", "value": "plating", "actor": None}) == "unknown / plating"
+
+
+def test_report_names_the_judge_that_scored(tmp_path):
+    from scoring.report import judge_label, saved_judge
+
+    assert saved_judge(tmp_path) is None
+    (tmp_path / "scoring_identity.json").write_text('{"judge": "gemini-decision-1"}')
+    assert saved_judge(tmp_path) == "gemini-decision-1"
+    assert judge_label(["gemini-decision-1", "gemini-decision-1", None]) == "gemini-decision-1"
+    assert judge_label(["d3-mini", "gemini-decision-1"]) == "d3-mini, gemini-decision-1"
+    assert judge_label([None]) == "Judge"
+
+
+def test_coverage_summary_is_kept_per_split(tmp_path):
+    from types import SimpleNamespace
+
+    from scoring.coverage import summary_path
+
+    context = SimpleNamespace(run_root=tmp_path)
+    root = tmp_path / "scoring" / "coverage"
+    assert summary_path(context) == root / "summary.json"
+    assert summary_path(context, "val") == root / "summary_val.json"
+    assert summary_path(context, "test") != summary_path(context, "val")
 
 
 def test_foils_come_from_other_videos_only():
@@ -181,12 +216,27 @@ def test_agreement_is_one_for_identical_graphs_and_zero_when_missing():
     assert same["medium"] == same["format"] == 1.0
     assert all(same[key]["f1"] == 1.0 for key in ("topics", "entities", "actions"))
     assert same["roles"] == {"agreement": 1.0, "links": 8}
+    assert all(same[key]["f1"] == 1.0 for key in ("action_actor", "role", "target", "tool"))
+    assert same["target"]["teacher"] == 2 and same["tool"]["teacher"] == 1
+    assert link_f1(same["place"]) is None  # no place on either side
     other = json.loads(json.dumps(ID_GRAPH))
     other["actions"][0]["tool"] = None
     other["entities"][1]["name"] = "tuna steak"
     changed = compare_graphs(other, ID_GRAPH, encode, threshold=0.8)
     assert changed["entities"]["matched"] == 2
     assert changed["roles"]["agreement"] < 1.0
+    # The renamed entity is the target of both actions, the tool was dropped.
+    assert changed["actions"]["f1"] == changed["action_actor"]["f1"] == 1.0
+    assert changed["target"]["matched"] == 0 and changed["target"]["f1"] == 0.0
+    assert changed["tool"] == {"precision": 0.0, "recall": 0.0, "f1": 0.0,
+                               "matched": 0, "student": 0, "teacher": 1}
+    assert changed["role"]["teacher"] == 3
+    actor = json.loads(json.dumps(ID_GRAPH))
+    actor["actions"][1]["actor"] = "target_1"
+    assert compare_graphs(actor, ID_GRAPH, encode, threshold=0.8)["action_actor"]["matched"] == 1
+    missing = empty_agreement(ID_GRAPH)
+    assert missing["action_actor"]["f1"] == missing["target"]["f1"] == 0.0
+    assert missing["role"]["teacher"] == 3 and link_f1(missing["place"]) is None
     assert empty_agreement(ID_GRAPH)["entities"]["recall"] == 0.0
     bare = empty_agreement({**ID_GRAPH, "entities": [], "actions": [], "topics": []})
     assert bare["entities"]["f1"] == bare["actions"]["f1"] == bare["topics"]["f1"] == 0.0

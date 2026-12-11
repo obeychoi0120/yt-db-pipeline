@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from artifact_io import atomic_write_json, read_json
 from evaluation.agreement import (
-    LABELS, OUTSIDE, compare_graphs, empty_agreement, label_metrics,
+    LABELS, OUTSIDE, compare_graphs, empty_agreement, label_metrics, link_f1,
 )
 from extraction.step_support import visual_rows
 from pipeline_logging import log_step_start
-from scoring.claims import FORMATS, MEDIA, UNITS
-from scoring.report import UNIT_LABELS, bootstrap_interval, model_summary, video_means
+from scoring.claims import FORMATS, MEDIA
+from scoring.report import (
+    COLUMN_LABELS, COLUMNS, bootstrap_interval, judge_label, model_summary, video_means,
+)
 from scoring.steps import usable_scenes
 
 DEFAULTS = {"match_threshold": 0.8}
@@ -18,7 +20,14 @@ FIELDS = (
     ("topics_f1", "topics F1", lambda r: r["topics"]["f1"]),
     ("entities_f1", "Entity F1", lambda r: r["entities"]["f1"]),
     ("actions_f1", "Action F1", lambda r: r["actions"]["f1"]),
-    ("roles", "역할 연결 일치", lambda r: r["roles"]["agreement"]),
+    ("action_actor_f1", "Action-Actor F1", lambda r: r["action_actor"]["f1"]),
+    ("role_f1", "Role F1", lambda r: link_f1(r["role"])),
+)
+# Each role link on its own; Role F1 above counts the three together.
+ROLE_FIELDS = (
+    ("target_f1", "Target F1", lambda r: link_f1(r["target"])),
+    ("tool_f1", "Tool F1", lambda r: link_f1(r["tool"])),
+    ("place_f1", "Place F1", lambda r: link_f1(r["place"])),
 )
 
 
@@ -86,7 +95,7 @@ def health(context, model) -> dict | None:
 def compare(context, *, teacher, students, split=None, limit=None, encoder=None):
     settings = evaluation_settings(context)
     threshold = settings["match_threshold"]
-    log_step_start(context, "compare", teacher=teacher, students=students,
+    log_step_start(context, "calc-f1-agreement", teacher=teacher, students=students,
                    match_threshold=threshold, output_dir=context.reports_dir,
                    **({"split": split} if split else {}), **({"limit": limit} if limit else {}))
     if encoder is None:
@@ -114,7 +123,10 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         agreement[student] = {
             "scenes": len(rows), "missing": sum(bool(row.get("missing")) for row in rows),
             "fields": {key: bootstrap_interval(video_means(rows, value).values())
-                       for key, _, value in FIELDS},
+                       for key, _, value in (*FIELDS, *ROLE_FIELDS)},
+            "links": {role: {key: sum(row[role][key] for row in rows)
+                             for key in ("matched", "student", "teacher")}
+                      for role in ("target", "tool", "place")},
             "labels": {field: label_metrics(pairs, ALLOWED[field]) for field, pairs in labels.items()},
         }
     lines = [
@@ -124,7 +136,10 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         "괄호는 영상 단위 bootstrap 95% 구간입니다(영상 2개 미만이면 생략).", "",
         "## 교사 일치도", "",
         f"topics·엔티티·행동은 BGE 임베딩 유사도 {threshold} 이상인 쌍을 일대일로 짝지어 계산했습니다. "
-        "학생에게 사용 가능한 그래프가 없는 장면은 일치 0으로 넣었습니다.", "",
+        "학생에게 사용 가능한 그래프가 없는 장면은 일치 0으로 넣었습니다. "
+        "Action F1은 행동 문구만 맞춘 값이고, Action-Actor F1은 actor 엔티티까지 서로 짝이어야 "
+        "맞은 것으로 셉니다. Role F1은 target·tool·place 연결을 합친 값으로, 행동 문구가 맞고 "
+        "그 역할의 엔티티가 서로 짝일 때만 맞은 것으로 셉니다.", "",
         "| 모델 | 장면 | 그래프 없음 | " + " | ".join(label for _, label, _ in FIELDS) + " |",
         "| --- | --- | --- | " + " | ".join("---" for _ in FIELDS) + " |",
     ]
@@ -132,7 +147,23 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         item = agreement[model]
         lines.append(f"| {model} | {item['scenes']} | {item['missing']} | "
                      + " | ".join(_cell(item["fields"][key]) for key, _, _ in FIELDS) + " |")
-    lines += ["", f"`{teacher}` 행은 교사를 자기 자신과 비교한 값으로, 측정이 맞게 동작하면 모두 1입니다.", ""]
+    lines += ["", f"`{teacher}` 행은 교사를 자기 자신과 비교한 값으로, 측정이 맞게 동작하면 모두 1입니다.", "",
+              "### 역할별 F1", "",
+              "역할 연결 하나(행동과 그 target, tool, place)를 단위로 본 값입니다. 교사와 학생 "
+              "모두 그 역할이 없는 장면은 평균에서 뺍니다. 연결 수는 교사와 학생이 그 역할을 "
+              "채운 행동의 수, 일치는 그중 서로 맞은 수입니다.", "",
+              "| 모델 | " + " | ".join(f"{label} | 일치 / 학생 / 교사"
+                                      for _, label, _ in ROLE_FIELDS) + " |",
+              "| --- | " + " | ".join("--- | ---" for _ in ROLE_FIELDS) + " |"]
+    for model in models:
+        item = agreement[model]
+        cells = []
+        for (key, _, _), role in zip(ROLE_FIELDS, ("target", "tool", "place")):
+            count = item["links"][role]
+            cells.append(f"{_cell(item['fields'][key])} | "
+                         f"{count['matched']} / {count['student']} / {count['teacher']}")
+        lines.append(f"| {model} | " + " | ".join(cells) + " |")
+    lines.append("")
     lines += label_section(teacher, students, agreement)
     lines += ["## 형식 건전성", "",
               "| 모델 | 전체 | 성공 | 반복 중단 | 파싱 실패 | 토큰 한도 | 오류 |",
@@ -143,26 +174,28 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         lines.append(f"| {model} | –  | – | – | – | – | – |" if s is None else
                      f"| {model} | {s['total']} | {s['success']} | {s['repeat_occurred']} | "
                      f"{s['parse_failed']} | {s['token_limit']} | {s['error']} |")
-    lines += ["", "형식 건전성은 마지막 추출 실행 전체의 집계이며 split으로 나누지 않은 값입니다.", "",
-              "## d3 점수 (정밀도)", ""]
+    lines += ["", "형식 건전성은 마지막 추출 실행 전체의 집계이며 split으로 나누지 않은 값입니다.", ""]
     scores = {}
     for model in models:
         try:
             scores[model] = model_summary(context, model, split)
         except (RuntimeError, OSError):
             scores[model] = None
+    judge = judge_label(s["judge"] for s in scores.values() if s)
+    lines += ["## Judge 정밀도", "", f"Judge `{judge}`가 그래프의 주장을 키프레임과 대조한 값입니다. "
+              "교사와의 일치가 아니라 화면과 맞는 정도이므로 교사 행도 1이 아닙니다.", ""]
     if any(scores.values()):
-        lines += ["| 모델 | 채점한 장면 | " + " | ".join(UNIT_LABELS[u] for u in UNITS) + " |",
-                  "| --- | --- | " + " | ".join("---" for _ in UNITS) + " |"]
+        lines += ["| 모델 | 채점한 장면 | " + " | ".join(COLUMN_LABELS[u] for u in COLUMNS) + " |",
+                  "| --- | --- | " + " | ".join("---" for _ in COLUMNS) + " |"]
         for model in models:
             s = scores[model]
-            lines.append(f"| {model} | – | " + " | ".join("–" for _ in UNITS) + " |" if s is None else
+            lines.append(f"| {model} | – | " + " | ".join("–" for _ in COLUMNS) + " |" if s is None else
                          f"| {model} | {s['scored_scenes']} | "
-                         + " | ".join(_cell(s["units"][unit]) for unit in UNITS) + " |")
-        lines += ["", "d3 점수는 `python -m scoring score`로 채점해 둔 장면 중 "
+                         + " | ".join(_cell(s["units"][unit]) for unit in COLUMNS) + " |")
+        lines += ["", "Judge 정밀도는 `python -m scoring judge-precision`으로 채점해 둔 장면 중 "
                   + (f"{split} 분할" if split else "전체") + "의 값입니다."]
     else:
-        lines.append("채점 결과가 없습니다. `python -m scoring score --target <모델>`을 먼저 실행하세요.")
+        lines.append("채점 결과가 없습니다. `python -m scoring judge-precision --target <모델>`을 먼저 실행하세요.")
     lines.append("")
     name = "evaluation_" + "__".join(models) + (f"_{split}" if split else "")
     context.reports_dir.mkdir(parents=True, exist_ok=True)
@@ -173,8 +206,8 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
     atomic_write_json(
         context.reports_dir / f"{name}.json",
         {"teacher": teacher, "split": split, "match_threshold": threshold,
-         "agreement": agreement, "health": stats, "d3": scores},
+         "agreement": agreement, "health": stats, "judge": judge, "judge_scores": scores},
         durable=True,
     )
-    print(f"[EVALUATION] {context.reports_dir / (name + '.md')}", flush=True)
+    print(f"[F1-AGREEMENT] {context.reports_dir / (name + '.md')}", flush=True)
     return {"failure_count": 0, "agreement": agreement}

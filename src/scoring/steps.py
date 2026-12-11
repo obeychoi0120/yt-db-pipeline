@@ -116,7 +116,7 @@ def score_graphs(context, *, target, split=None, limit=None, force=False, judge=
     backend = judge_backend(judge=judge, server=d3_server)
     judge_id = judge_name(context, settings, judge=judge, server=d3_server)
     output_dir = context.scoring_dir(target)
-    log_step_start(context, "score", target=target, judge=judge_id, backend=backend,
+    log_step_start(context, "judge-precision", target=target, judge=judge_id, backend=backend,
                    output_dir=output_dir,
                    force=force, **({"split": split} if split else {}),
                    **({"limit": limit} if limit else {}),

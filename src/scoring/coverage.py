@@ -31,16 +31,24 @@ def reference_text(claim: dict) -> str:
     return f"the {claim['kind']}: {claim['value']}"
 
 
+def summary_path(context, split=None):
+    """The recall summary of one split; each split keeps its own so a later run on another
+    split does not replace it."""
+    name = f"summary_{split}.json" if split else "summary.json"
+    return context.run_root / "scoring" / "coverage" / name
+
+
 def coverage(context, *, targets, split=None, limit=None, threshold=None, judge="d3",
              d3_server=None):
     models = list(targets)
     if len(models) < 2:
         raise ValueError("coverage compares at least two targets")
     settings = scoring_settings(context)
+    name = judge_name(context, settings, judge=judge, server=d3_server)
     threshold = settings.get("reference_threshold", 0.7) if threshold is None else threshold
     output_root = context.run_root / "scoring" / "coverage"
-    log_step_start(context, "coverage", targets=models,
-                   judge=judge_name(context, settings, judge=judge, server=d3_server),
+    log_step_start(context, "judge-recall", targets=models,
+                   judge=name,
                    backend=judge_backend(judge=judge, server=d3_server), threshold=threshold,
                    output_dir=output_root,
                    **({"split": split} if split else {}), **({"limit": limit} if limit else {}))
@@ -91,7 +99,7 @@ def coverage(context, *, targets, split=None, limit=None, threshold=None, judge=
                     })
     owners = {task["task_id"]: task.pop("_row") for task in tasks}
     failures = 0
-    with tqdm(total=len(tasks), desc="coverage", unit="scene", smoothing=0,
+    with tqdm(total=len(tasks), desc="judge-recall", unit="scene", smoothing=0,
               dynamic_ncols=True) as bar:
 
         def receive(event):
@@ -111,7 +119,10 @@ def coverage(context, *, targets, split=None, limit=None, threshold=None, judge=
             with open_judge(context, settings, judge=judge, server=d3_server,
                             log=tqdm.write) as pool:
                 pool.run(tasks, receive)
-    summary = {"models": list(models), "threshold": threshold, "recall": {}}
+    summary = {"models": list(models), "judge": name, "split": split, "threshold": threshold,
+               "recall": {}}
+    if limit:
+        summary["limit"] = limit
     for model in models:
         values = []
         for cid, rows in results[model].items():
@@ -125,6 +136,6 @@ def coverage(context, *, targets, split=None, limit=None, threshold=None, judge=
         summary["recall"][model] = {
             "scenes": len(values), "mean": sum(values) / len(values) if values else None,
         }
-    atomic_write_json(output_root / "summary.json", summary, durable=True)
-    print(f"[COVERAGE] {summary['recall']} failed={failures}", flush=True)
+    atomic_write_json(summary_path(context, split), summary, durable=True)
+    print(f"[RECALL] {summary['recall']} failed={failures}", flush=True)
     return {"failure_count": failures}

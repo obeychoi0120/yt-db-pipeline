@@ -9,7 +9,7 @@
 | 3. Scoring | 그래프를 주장 단위로 나눠 d3 Decision 모델이 키프레임과 대조 | `python -m scoring …` |
 | 4. 프롬프트 개선 | 수동. 3단계 보고서를 근거로 `prompts/`를 고치고 `prompts/update_note.md`에 기록 | – |
 | 5. LoRA | 교사 그래프로 SFT 데이터 생성, ms-swift 학습, best 체크포인트 병합 | `python -m finetuning …`, `src/finetuning/train_lora.sh` |
-| 6. 평가 | 학습 전·후 학생과 교사를 d3 점수, 교사 일치도, 형식 건전성으로 비교 | `python -m evaluation …` |
+| 6. 평가 | 학습 전·후 학생과 교사를 Judge 점수, 교사 일치도, 형식 건전성으로 비교 | `python -m scoring calc-f1-agreement` |
 
 ## 설치
 
@@ -77,9 +77,9 @@ python -m extraction extract-segment-gt --run-id $RUN_ID --segments data/audienc
 python -m extraction classify-umd-categories --run-id $RUN_ID
 
 # 3. Scoring: 교사는 전체(5단계 점수 필터에 필요), 비교와 보고서는 val
-python -m scoring score --run-id $RUN_ID --target gemini $JUDGE
-python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split val $JUDGE
-python -m scoring coverage --run-id $RUN_ID --targets gemini gemma4_e2b --split val $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemini $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b --split val $JUDGE
+python -m scoring judge-recall --run-id $RUN_ID --targets gemini gemma4_e2b --split val $JUDGE
 python -m scoring report --run-id $RUN_ID --targets gemini gemma4_e2b --split val
 
 # 5. LoRA
@@ -95,9 +95,9 @@ conda activate vc_cloud
 # 6. 최종 평가 (test): config.yaml의 extraction.models에 gemma4_e2b_lora(backend: vllm, 병합 모델 path)를 추가한 뒤
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b --split test
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemma4_e2b_lora --split test
-python -m scoring score --run-id $RUN_ID --target gemma4_e2b --split test $JUDGE
-python -m scoring score --run-id $RUN_ID --target gemma4_e2b_lora --split test $JUDGE
-python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test
+python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b --split test $JUDGE
+python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b_lora --split test $JUDGE
+python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test
 ```
 
 - 모든 단계는 다시 실행하면 끝난 부분을 건너뜁니다. 처음부터 다시 하려면 `--force`를 씁니다.
@@ -113,8 +113,10 @@ python -m evaluation compare --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_l
 - `$JUDGE`는 채점 Judge입니다. `JUDGE="--d3-server http://localhost:8899"`이면 vLLM Semantic Router 서버의 d3에 질문을 보내고, `JUDGE=""`이면 GPU마다 d3를 직접 올립니다. 서버는 다른 터미널에서 먼저 띄웁니다: `vllm-sr serve vllm-sr/d3-mini -e -dp 4 --device-ids 0,1,2,3 --startup-timeout 7200`. 같은 d3 가중치이므로 두 방식은 채점 결과를 서로 재사용합니다(서버의 요청 배치로 확률이 거의 같은 판정 일부가 바뀔 수 있습니다).
 - `JUDGE="--judge gemini"`이면 GPU 없이 Gemini Decisions API(`extraction.decision_model`의 `model_id`·`threads`, `cloud.gemini_api.api_key`)가 채점합니다. 장면 하나가 요청 하나이고 키프레임은 질문 수와 관계없이 한 번만 과금되어, 키프레임 6장에 질문 13개 안팎이면 장면당 입력 약 8,000 토큰입니다(`gemini-decision-1` 기준 약 1원). 실행이 끝나면 쓴 입력 토큰 합계를 출력합니다. d3와 Gemini의 점수는 서로 비교할 수 없으므로, Judge를 바꾸면 그 대상의 기존 점수를 지우고 다시 채점합니다. 비교할 대상은 모두 같은 Judge로 채점하세요.
 - `train_lora.sh`는 GPU마다 학습 프로세스를 하나씩 띄웁니다(DDP). 쓸 GPU는 `--gpus 0,1`로 정하고, 빼면 `CUDA_VISIBLE_DEVICES`, 그것도 없으면 전체 GPU를 씁니다. vllm-sr이 쓰는 GPU는 빼고 지정하세요. GPU 수와 관계없이 전체 batch는 16입니다.
-- `scoring report`와 `evaluation compare`의 `--split`은 그 분할의 영상만 집계합니다. 빼면 채점한 장면 전체를 합칩니다.
-- `evaluation compare` 보고서의 "medium·format 정확도"는 교사의 medium·format을 정답으로 본 장면 단위 정확도와 macro-F1, 값별 F1, 자주 틀리는 조합(교사 → 학생)입니다. 정확도는 값이 그대로 같은 비율이고, 값별 F1과 macro-F1은 프롬프트 목록의 값으로만 계산합니다(목록 밖의 값은 `(목록 밖)` 한 줄로 묶음). 학생 그래프가 없는 장면은 오답으로 셉니다. "교사 일치도" 표의 medium·format 일치는 같은 값을 영상별로 평균한 것입니다.
+- 채점 값은 세 가지이고 서로 다른 것을 잽니다. **Judge 정밀도**(`judge-precision`)는 그래프의 주장이 키프레임과 맞을 확률의 평균이고, **Judge 재현율**(`judge-recall`)은 비교한 모델들이 맞게 말한 내용을 그 모델의 그래프가 담은 정도입니다. 둘 다 Judge가 낸 확률의 평균이라 맞은 개수의 비율은 아닙니다. **교사 일치 F1**(`calc-f1-agreement`)은 Judge 없이 교사 그래프를 정답으로 놓고 맞은 개수로 계산하며, 교사 자신은 항상 1입니다.
+- `scoring report`와 `scoring calc-f1-agreement`의 `--split`은 그 분할의 영상만 집계합니다. 빼면 채점한 장면 전체를 합칩니다.
+- `scoring calc-f1-agreement` 보고서의 "교사 일치도"는 교사 그래프를 정답으로 보고 topics·엔티티·행동을 BGE 임베딩으로 짝지어 낸 F1입니다. Action F1은 행동 문구만, Action-Actor F1은 actor 엔티티까지 짝이어야 맞은 것으로 셉니다. Role F1과 역할별(Target·Tool·Place) F1은 행동 문구가 맞고 그 역할의 엔티티가 서로 짝일 때만 맞은 것으로 세며, 양쪽 모두 그 역할이 없는 장면은 평균에서 뺍니다.
+- `scoring calc-f1-agreement` 보고서의 "medium·format 정확도"는 교사의 medium·format을 정답으로 본 장면 단위 정확도와 macro-F1, 값별 F1, 자주 틀리는 조합(교사 → 학생)입니다. 정확도는 값이 그대로 같은 비율이고, 값별 F1과 macro-F1은 프롬프트 목록의 값으로만 계산합니다(목록 밖의 값은 `(목록 밖)` 한 줄로 묶음). 학생 그래프가 없는 장면은 오답으로 셉니다. "교사 일치도" 표의 medium·format 일치는 같은 값을 영상별로 평균한 것입니다.
 
 ## 산출물
 
@@ -152,7 +154,7 @@ UMD 라벨 행(`labels.jsonl`, 영상당 한 행)은 `content_id, query_category
 | Role | 행동의 target, tool, place 하나씩 | 지지 / 불일치 / 판단 불가 | "지지" 확률 × 그 행동의 점수 |
 
 - 속성은 엔티티 질문에 합쳐 묻습니다. 속성 하나가 틀리면 그 엔티티 전체의 점수가 낮아집니다.
-- 역할은 행동과 따로 묻습니다. 대상이나 장소가 틀려도 동작이 맞으면 Action 점수는 유지되고, 어느 역할이 틀렸는지가 Role에 드러납니다. Role은 그 행동의 점수(행동 확률 × actor 점수)를 넘지 못합니다.
+- 역할은 행동과 따로 묻습니다. 대상이나 장소가 틀려도 동작이 맞으면 Action 점수는 유지되고, 어느 역할이 틀렸는지가 Role에 드러납니다. Role은 그 행동의 점수(행동 확률 × actor 점수)를 넘지 못합니다. 보고서의 점수 표는 `Context | Entity | Action-Actor | Role | Target | Tool | Place` 열로 나옵니다. Action-Actor는 Action 단위의 점수, Role은 세 역할을 합친 평균, Target·Tool·Place는 역할별 평균입니다.
 - 역할이 `none`이거나 `unknown`이면 묻지 않습니다.
 - 질문 수는 장면당 역할 수만큼 늘어납니다(R02 기준 장면당 약 3개). Gemini Decisions API는 키프레임을 요청당 한 번만 과금하므로 입력 토큰이 수 % 늘고, d3는 질문마다 키프레임을 다시 읽으므로 채점 시간이 질문 수에 비례해 늘어납니다.
 - 예전 채점(`d3-claims/v2`까지)은 역할을 행동 질문 하나에 합쳐 물었습니다. 그 점수와는 Action의 뜻이 달라 비교할 수 없고, 다시 채점하면 기존 점수 파일은 지워집니다.
@@ -249,7 +251,7 @@ actor_1 - plating - target_1; none; unknown
 
 `action:0`의 place는 `unknown`, `action:1`의 tool은 `none`, place는 `unknown`이라 그 역할 질문은 없습니다.
 
-### 재현율 질문 (`scoring coverage`)
+### 재현율 질문 (`scoring judge-recall`)
 
 재현율은 키프레임을 쓰지 않습니다. 대상 모델의 그래프를 텍스트로 상태에 넣고, 기준 항목마다 질문합니다.
 
@@ -258,6 +260,7 @@ actor_1 - plating - target_1; none; unknown
   - `{항목}`은 `the entity: {이름}`, `the topic: {topic}`, `the action: {actor 이름} {행동}` 중 하나입니다.
 - 선택지: `covered` (`Yes, the graph contains it or a clear equivalent`) / `missing` (`No, the graph does not contain it`)
 - 점수: `covered` 확률
+- 요약은 분할마다 따로 저장합니다(`scoring/coverage/summary_val.json`, `summary_test.json`, 분할 없이 돌리면 `summary.json`). `scoring report`는 같은 `--split`으로 만든 요약만 재현율 표에 씁니다. 그 분할로 `scoring judge-recall`을 돌린 적이 없으면 재현율 표는 나오지 않습니다.
 
 ## 프롬프트
 
