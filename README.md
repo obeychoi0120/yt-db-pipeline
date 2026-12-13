@@ -1,6 +1,6 @@
 # yt-db-pipeline
 
-직접 수집한 YouTube 영상에서 장면 그래프를 추출하고, Gemini(교사)의 출력으로 Gemma 4 E2B(학생)를 LoRA 학습하는 파이프라인입니다. HGVRec의 추출 코드를 바탕으로 만들었습니다.
+직접 수집한 YouTube 영상에서 장면 그래프를 추출하고, Gemini(교사)의 출력으로 학생 모델(Gemma 4 E2B, VisionPsy2-850M)을 LoRA 학습하는 파이프라인입니다. HGVRec의 추출 코드를 바탕으로 만들었습니다.
 
 | 단계 | 하는 일 | 명령 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ pip install -r requirements-scoring.txt   # requirements-main.txt 포함
 ```
 
 - 확인한 조합: torch 2.13.0+cu130, transformers 5.19.0, vllm 0.32.0, yt-dlp 2026.10.26, google-genai 3.6.1, accelerate 1.16.0.
-- LoRA 학습은 별도 환경에 [requirements-finetune.txt](requirements-finetune.txt)를 설치해 실행합니다.
+- LoRA 학습은 별도 환경에 [requirements-finetune.txt](requirements-finetune.txt)를 설치해 실행합니다. VisionPsy2를 학습하려면 그 안의 `qwen_vl_utils`와 `decord`가 필요합니다.
 - Gemini는 `gcloud auth application-default login`으로 인증합니다.
 - IAB 분류(`extract-iab-gt`), 세그먼트 분류(`extract-segment-gt`), UMD 분류(`classify-umd-categories`)만 Gemini API 키를 씁니다. Decisions API가 Vertex AI에 없기 때문입니다. Cloud Console의 사용자 인증 정보에서 API 제한을 "Gemini API"로 둔 키를 만들어 `config.yaml`의 `cloud.gemini_api.api_key`에 넣습니다.
 
@@ -44,6 +44,8 @@ cp config.example.yaml config.yaml
 | `preparation.download.proxy`, `ca_cert_file`, `no_check_certificates` | 사내망용. 프록시 주소와 프록시의 CA 인증서를 주거나, 인증서 검사를 끕니다(`SSL: CERTIFICATE_VERIFY_FAILED`가 날 때) |
 | `extraction.models.<이름>` | `--model`로 고르는 생성 모델. `backend: vllm`(로컬 체크포인트 `path`) 또는 `backend: gemini`(접속 정보는 `cloud.vertex_api`) |
 | `extraction.models.<이름>.mm_processor_kwargs` | vLLM 모델의 이미지 처리 인자. Gemma는 `max_soft_tokens: 140`(키프레임당 120토큰) |
+| `extraction.models.<이름>.keyframe_crop` | vLLM 모델이 읽을 프레임 크기 `[가로, 세로]`. 주면 그 모델의 추출과 LoRA 데이터는 `crop-keyframes`로 가운데를 잘라 둔 프레임을 읽습니다. VisionPsy2는 `[640, 352]`(키프레임당 220토큰). 교사·Judge·다른 모델은 `image_resolution` 키프레임을 그대로 봅니다 |
+| `extraction.models.<이름>.vllm` | 그 모델에만 적용할 vLLM 값. `extraction.vllm` 위에 덮어씁니다. VisionPsy2는 기기 Context Length에 맞춘 `max_model_len: 3072` |
 | `extraction.models.<이름>.scene_max_new_tokens` | 모델별 장면당 출력 토큰 한도 |
 | `extraction.models.<이름>.threads` | Gemini 모델의 동시 요청 수(기본 32) |
 | `scoring.d3_path` | d3 Judge 체크포인트 경로. `--d3-server`나 `--judge gemini`만 쓰면 없어도 됩니다 |
@@ -100,6 +102,22 @@ python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b_lora --sp
 python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test
 ```
 
+VisionPsy2-850M을 학생으로 쓸 때는 `gemma4_e2b` 줄 대신 아래 줄을 씁니다. 교사 추출과 채점은 같습니다.
+
+```bash
+PROMPT=prompts/scene_graph_v10.md           # 기기 Context Length 3,072에 들어가는 프롬프트
+python -m preparation crop-keyframes --width 640 --height 352    # extract-keyframes 뒤에 한 번
+python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model visionpsy2 --split val
+
+python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student visionpsy2 --min-scene-score 0.7
+conda activate gemma_ft
+bash src/finetuning/train_lora.sh --model /path/to/VisionPsy2-850M --model-type qwen3_5 --template qwen3_5 \
+    --train-data artifacts/runs/$RUN_ID/sft_visionpsy2/train.jsonl --val-data artifacts/runs/$RUN_ID/sft_visionpsy2/val.jsonl \
+    --output-dir artifacts/runs/$RUN_ID/lora_visionpsy2 --epochs 3 -- --max_length 3072
+python -m finetuning merge --training-dir artifacts/runs/$RUN_ID/lora_visionpsy2 --output /path/to/visionpsy2_lora
+conda activate vc_cloud
+```
+
 - 모든 단계는 다시 실행하면 끝난 부분을 건너뜁니다. 처음부터 다시 하려면 `--force`를 씁니다.
 - `--split train|val|test`와 `--limit N`으로 대상 영상을 줄일 수 있습니다. 키프레임이 준비되지 않은 영상은 건너뜁니다.
 - `extract-iab-gt`는 장면의 키프레임을 Gemini Decisions API에 보내 IAB 카테고리를 고릅니다. 한 질문의 선택지가 255개로 제한되므로 Tier 1(37개)에서 시작해 고른 카테고리의 하위 항목으로 한 단계씩 내려가고, 맞는 하위 항목이 없다는 답이 나오거나 더 내려갈 곳이 없으면 멈춥니다. 기본으로 쓰는 `data/IAB_content_taxonomy_3.1_tier1,2.csv`는 전체 분류표(`data/IAB_content_taxonomy_3.1_converted.csv`)에서 Tier 1·2만 남긴 것이라 Tier 2까지만 분류합니다(장면당 1~2회 호출). Tier는 Parent 열로 정하므로, Tier 열과 Parent 열이 어긋난 두 행(Public Radio, Horse Racing)은 Parent 기준인 Tier 2로 남겼습니다. Tier 4까지 분류하려면 전체 분류표를 `--taxonomy`로 넘깁니다. 장면 그래프를 쓰지 않으므로 `extract-graph-scenes`보다 먼저 돌려도 됩니다. 분류표나 `model_id`가 바뀌면 기존 라벨을 지우고 다시 만듭니다.
@@ -107,6 +125,8 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 - `classify-umd-categories`(선택)는 영상의 키프레임 전체에서 처음과 끝을 포함해 균등 간격으로 최대 `max_frames`장(기본 50)을 골라, 한 요청에 Gemini Decisions API로 보냅니다. 50장이면 4분 10초까지는 5초 간격 그대로이고, 그보다 긴 영상은 간격이 넓어집니다. 질문은 하나이고, 선택지는 분류표의 소분류 232개 전부와 `none`입니다. 이름의 대분류(`Sports_001`의 `Sports`)는 모델에 주지 않으며, 선택지 문구는 `Law (Action and Thriller)`처럼 소속 대분류를 괄호로 붙입니다. 키프레임은 디스크의 PNG를 그대로 보냅니다. 분류표, `model_id`, `max_frames`가 바뀌면 기존 라벨을 지우고 다시 만듭니다. 키프레임이 없는 영상은 건너뛰고, 실패한 영상만 다음 실행에서 다시 묻습니다. 다른 단계는 이 결과를 쓰지 않습니다.
 - 키프레임은 30초 창을 6등분한 각 구간의 시작(0, 5, 10, …, 25초)에서 뽑습니다. 영상 끝에서 잘린 마지막 창도 같은 간격입니다(65초 영상이면 마지막 창은 60초 한 장). 예전에는 구간 가운데(2.5, 7.5, …초)였습니다. 타임스탬프 JSON이 달라지므로 다음 `extract-keyframes`에서 모든 영상이 자동으로 다시 추출되고, 예전 PNG(`0002_5.png` 등)는 지워지지 않고 남습니다. 어느 단계도 그 파일을 읽지 않으니 필요 없으면 직접 지우세요. 예전 키프레임으로 만든 그래프·점수·라벨이 있는 Run은 새 키프레임과 섞이지 않도록 새 `RUN_ID`로 추출부터 다시 돌립니다.
 - `extract-keyframes --width W --height H`는 `extraction.visual_evidence.image_resolution` 대신 그 크기로 뽑아 `resized_keyframes/<W>_<H>/`에 둡니다. 하나만 주면 나머지는 설정값입니다. 비율이 다르면 잘라내지 않고 검은 여백을 넣으며, 원본은 `videos/`의 영상입니다(`videos_1080p/`는 쓰지 않음). 이후 단계는 설정의 `image_resolution` 폴더를 읽으므로, 그 키프레임으로 추출·채점하려면 설정도 같은 값으로 바꿉니다.
+- `crop-keyframes --width W --height H`는 이미 뽑아 둔 `image_resolution` 키프레임의 가운데를 그 크기로 잘라 `cropped_keyframes/<W>_<H>_from_<키프레임 크기>/`에 둡니다(640×360 → 640×352면 위아래 4픽셀씩). 크기를 바꾸지 않고 자르기만 하며, 영상을 다시 디코딩하지 않습니다. `keyframe_crop`이 같은 값인 모델만 이 프레임을 읽습니다. 이미 있는 프레임은 건너뛰고 `--force`로 다시 자릅니다.
+- VisionPsy2는 이미지 크기가 토큰 수를 정하므로(32×32픽셀당 1토큰) `model-view`가 필요 없습니다. `build-dataset --student visionpsy2`가 잘라 낸 프레임 경로로 `sft_visionpsy2/`를 만들고, 학습은 원본 체크포인트에 `--model-type qwen3_5 --template qwen3_5`로 돌립니다. `-- --max_length 3072`를 주면 ms-swift가 기기 Context Length를 넘는 샘플을 제외합니다. `--student` 없이 돌린 `build-dataset`은 지금처럼 `sft/`에 `image_resolution` 키프레임 경로로 씁니다.
 - `make-split`은 영상 목록을 읽어 `manifest.csv`(content_id, url)를 다시 쓰고 분할을 배정합니다. 따로 manifest를 만드는 단계는 없습니다. 목록을 고쳤으면 `make-split`만 다시 돌리면 됩니다.
 - `splits.csv`가 있으면 기존 배정은 바뀌지 않고 새 영상만 배정됩니다. 목록에서 뺀 영상은 manifest와 splits에서 함께 빠집니다.
 - 분할은 용도를 나눠 씁니다. val은 프롬프트 개선, train·val은 LoRA 학습, test는 최종 평가에만 씁니다. 프롬프트를 고칠 때 test 결과를 보지 않습니다.
@@ -125,6 +145,7 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 <data_root>/videos_1080p/<content_id>.mp4, metadata_1080p/<content_id>.json   # download-videos --fhd
 artifacts/preparation/manifest.csv, splits.csv
 artifacts/preparation/resized_keyframes/640_360/<content_id>/<SSSS>.png   # 초 4자리, 소수가 있으면 <SSSS>_<십분의 일초>.png
+artifacts/preparation/cropped_keyframes/640_352_from_640_360/<content_id>/<SSSS>.png   # crop-keyframes
 artifacts/preparation/source_assets/<content_id>/timestamp_fixed_30s.json
 artifacts/runs/<RUN_ID>/extraction/graph_<모델>/<content_id>.jsonl
 artifacts/runs/<RUN_ID>/extraction/scene_iab_taxonomy/<content_id>.jsonl
@@ -132,6 +153,7 @@ artifacts/runs/<RUN_ID>/extraction/segment_gt/<content_id>.jsonl
 artifacts/runs/<RUN_ID>/extraction/video_umd_class/labels.jsonl, labels.csv
 artifacts/runs/<RUN_ID>/scoring/graph_<모델>/<content_id>.jsonl
 artifacts/runs/<RUN_ID>/sft/{train,val}.jsonl
+artifacts/runs/<RUN_ID>/sft_<학생>/{train,val}.jsonl   # build-dataset --student
 artifacts/runs/<RUN_ID>/reports/*.md
 ```
 
@@ -264,7 +286,7 @@ actor_1 - plating - target_1; none; unknown
 
 ## 프롬프트
 
-파서는 [scene_graph_v8_2.md](prompts/scene_graph_v8_2.md)(ID 형식)와 [scene_graph_v9_base.md](prompts/scene_graph_v9_base.md)(이름 형식)를 기준으로 합니다. 프롬프트를 바꾸면 [prompts/update_note.md](prompts/update_note.md)를 함께 갱신합니다. 학습과 추론은 같은 프롬프트와 같은 `max_soft_tokens`를 써야 하므로, `build-dataset`은 교사 추출에 쓴 프롬프트와 다르면 중단합니다.
+파서는 [scene_graph_v8_2.md](prompts/scene_graph_v8_2.md)(ID 형식)와 [scene_graph_v9_base.md](prompts/scene_graph_v9_base.md)(이름 형식)를 기준으로 합니다. 프롬프트를 바꾸면 [prompts/update_note.md](prompts/update_note.md)를 함께 갱신합니다. 학습과 추론은 같은 프롬프트와 같은 이미지 입력(Gemma는 `max_soft_tokens`, VisionPsy2는 `keyframe_crop`)을 써야 하므로, `build-dataset`은 교사 추출에 쓴 프롬프트와 다르면 중단합니다. LoRA 정답은 그 프롬프트의 예시와 같은 형식으로 씁니다(v8_2는 ID, v9_base는 `; tool: …; place: …` 라벨, v9_short·v10은 라벨 없는 고정 두 칸 `; tool; place`).
 
 ## 테스트
 

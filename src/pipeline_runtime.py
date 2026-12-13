@@ -123,6 +123,19 @@ class RunContext:
         width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
         return self.preparation_dir / "resized_keyframes" / f"{width}_{height}"
 
+    def cropped_keyframes_dir(self, size: tuple[int, int]) -> Path:
+        """Keyframes centre-cut to ``size`` by crop-keyframes; named after both sizes."""
+        width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
+        return (
+            self.preparation_dir / "cropped_keyframes"
+            / f"{size[0]}_{size[1]}_from_{width}_{height}"
+        )
+
+    def model_keyframes_dir(self, model: str | None) -> Path:
+        """The frames one generation model reads: cut ones when it sets keyframe_crop."""
+        crop = self.keyframe_crop(model) if model is not None else None
+        return self.keyframes_dir if crop is None else self.cropped_keyframes_dir(crop)
+
     @property
     def source_assets_dir(self) -> Path:
         return self.preparation_dir / "source_assets"
@@ -192,6 +205,27 @@ class RunContext:
         return _resolve(
             self.root, self.model_settings(model).get("path"), f"extraction.models.{model}.path"
         )
+
+    def keyframe_crop(self, model: str) -> tuple[int, int] | None:
+        """extraction.models.<model>.keyframe_crop as (width, height); None when it is not set."""
+        settings = self.model_settings(model)
+        value = settings.get("keyframe_crop")
+        if value is None:
+            return None
+        label = f"extraction.models.{model}.keyframe_crop"
+        if settings.get("backend") == "gemini":
+            raise ConfigError(f"{label} applies only to backend: vllm models")
+        if (
+            not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(type(side) is not int or side <= 0 for side in value)
+        ):
+            raise ConfigError(f"{label} must be [width, height] in positive integers")
+        width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
+        if value[0] > width or value[1] > height:
+            raise ConfigError(
+                f"{label} {list(value)} is larger than the {width}x{height} keyframes it is cut from"
+            )
+        return value[0], value[1]
 
     def step_path(self, step: str, key: str) -> Path:
         """A model path owned by one step, such as scoring.d3_path or evaluation.bge_path."""

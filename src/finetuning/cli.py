@@ -12,6 +12,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id")
     parser.add_argument("--teacher", default="gemini", help="build-dataset: the teacher model.")
     parser.add_argument("--schema", help="build-dataset: the prompt used for extraction.")
+    parser.add_argument(
+        "--student",
+        help="build-dataset: the model to train. Its records use the frames it reads in "
+        "extraction (keyframe_crop) and go to sft_<student>/; default: sft/ on the extracted "
+        "keyframes.",
+    )
     parser.add_argument("--min-scene-score", type=float,
                         help="build-dataset: drop teacher scenes scored below this.")
     parser.add_argument("--allow-prompt-mismatch", action="store_true")
@@ -27,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
             from finetuning.dataset import build_dataset
 
             build_dataset(context, teacher=args.teacher, schema=args.schema,
-                          min_scene_score=args.min_scene_score,
+                          student=args.student, min_scene_score=args.min_scene_score,
                           allow_prompt_mismatch=args.allow_prompt_mismatch)
         elif args.step == "model-view":
             if not args.output:

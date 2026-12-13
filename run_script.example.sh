@@ -68,3 +68,39 @@ python -m scoring judge-precision --run-id $RUN_ID --target gemma4_e2b_lora --sp
 python -m scoring judge-recall --run-id $RUN_ID --targets gemini gemma4_e2b gemma4_e2b_lora --split test $JUDGE
 python -m scoring report --run-id $RUN_ID --targets gemma4_e2b gemma4_e2b_lora --split test
 python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma4_e2b_lora --split test
+
+# ---------------------------------------------------------------------------------------------
+# VisionPsy2-850M을 학생으로 쓸 때: 위 gemma4_e2b 줄 대신 아래 줄을 씁니다(주석을 풀어서 실행).
+#   config.yaml의 extraction.models에 visionpsy2(keyframe_crop: [640, 352])가 있어야 합니다.
+#   교사(Gemini) 추출·채점은 위 2·3단계 그대로이고, 프롬프트는 기기 Context Length 3,072에
+#   들어가는 prompts/scene_graph_v10.md를 씁니다.
+#
+# 1'. 640x360 키프레임의 위아래를 잘라 640x352 프레임을 만듭니다(extract-keyframes 뒤에 한 번).
+# python -m preparation crop-keyframes --width 640 --height 352
+#
+# 2'·3'. 학생 추출과 채점 (val)
+# python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model visionpsy2 --split val
+# python -m scoring judge-precision --run-id $RUN_ID --target visionpsy2 --split val $JUDGE
+# python -m scoring judge-recall --run-id $RUN_ID --targets gemini visionpsy2 --split val $JUDGE
+# python -m scoring report --run-id $RUN_ID --targets gemini visionpsy2 --split val
+#
+# 5'. LoRA: 데이터는 sft_visionpsy2/에 잘라 낸 프레임 경로로 만들어지고, model-view는 필요 없습니다.
+# python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student visionpsy2 --min-scene-score 0.7
+# conda activate $FT_ENV
+# VP2_MODEL=/path/to/models/VisionPsy2-850M
+# VP2_DATA=artifacts/runs/$RUN_ID/sft_visionpsy2
+# VP2_LORA_DIR=artifacts/runs/$RUN_ID/lora_visionpsy2
+# bash src/finetuning/train_lora.sh --model $VP2_MODEL --model-type qwen3_5 --template qwen3_5 \
+#     --train-data $VP2_DATA/train.jsonl --val-data $VP2_DATA/val.jsonl --output-dir $VP2_LORA_DIR \
+#     --epochs 3 -- --max_length 3072
+# python -m finetuning merge --training-dir $VP2_LORA_DIR --output artifacts/models/visionpsy2_lora
+# conda activate $MAIN_ENV
+#
+# 6'. 최종 평가 (test): config.yaml에 visionpsy2_lora(visionpsy2와 같은 설정에 path만 병합 모델로)를 추가한 뒤
+# python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model visionpsy2 --split test
+# python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model visionpsy2_lora --split test
+# python -m scoring judge-precision --run-id $RUN_ID --target visionpsy2 --split test $JUDGE
+# python -m scoring judge-precision --run-id $RUN_ID --target visionpsy2_lora --split test $JUDGE
+# python -m scoring judge-recall --run-id $RUN_ID --targets gemini visionpsy2 visionpsy2_lora --split test $JUDGE
+# python -m scoring report --run-id $RUN_ID --targets visionpsy2 visionpsy2_lora --split test
+# python -m scoring calc-f1-agreement --run-id $RUN_ID --students visionpsy2 visionpsy2_lora --split test

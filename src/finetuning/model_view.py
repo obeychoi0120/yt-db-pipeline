@@ -3,6 +3,9 @@
 Training must see the same image tokens as extraction. The extraction backend passes
 mm_processor_kwargs at run time; the training tool reads processor_config.json, so the
 view is a directory of symlinks to the checkpoint with only that file rewritten.
+
+Only a model with max_soft_tokens (Gemma) needs it. A model whose image tokens follow the
+image size (Qwen-family, such as VisionPsy2 with keyframe_crop) trains on its checkpoint as it is.
 """
 
 from __future__ import annotations
@@ -20,7 +23,10 @@ def build_model_view(context, *, model, output):
     log_step_start(context, "model-view", model=model, source=source, output=target,
                    max_soft_tokens=budget)
     if budget is None:
-        raise ValueError(f"extraction.models.{model}.mm_processor_kwargs.max_soft_tokens is not set")
+        raise ValueError(
+            f"extraction.models.{model}.mm_processor_kwargs.max_soft_tokens is not set; a model "
+            "without it needs no model view: pass its checkpoint to train_lora.sh --model"
+        )
     if target.exists() and any(target.iterdir()):
         raise ValueError(f"output directory is not empty: {target}")
     target.mkdir(parents=True, exist_ok=True)

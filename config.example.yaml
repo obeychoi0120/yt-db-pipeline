@@ -69,6 +69,22 @@ extraction:
       path: artifacts/runs/RUN_ID/models/gemma4_e2b_lora
       mm_processor_kwargs: {max_soft_tokens: 140}   # Image token budget per keyframe; must match between extraction and LoRA training.
       scene_max_new_tokens: 512   # output token limit per scene
+    # VisionPsy2-850M (Qwen3.5 family): image tokens follow the image size, one per 32x32 pixels.
+    visionpsy2:
+      backend: vllm
+      path: /path/to/models/VisionPsy2-850M
+      # Read keyframes centre-cut to this size (640x360 loses 4 rows at the top and bottom:
+      # 220 tokens per keyframe). Make them first: python -m preparation crop-keyframes
+      # --width 640 --height 352. LoRA data follows it with build-dataset --student visionpsy2.
+      keyframe_crop: [640, 352]
+      vllm: {max_model_len: 3072}   # this model's own vLLM values over extraction.vllm; here the device's context length
+      scene_max_new_tokens: 512   # output token limit per scene
+    visionpsy2_lora:
+      backend: vllm
+      path: artifacts/models/visionpsy2_lora
+      keyframe_crop: [640, 352]
+      vllm: {max_model_len: 3072}
+      scene_max_new_tokens: 512
 
   # Decisions API steps (extract-iab-gt, extract-segment-gt, classify-umd-categories);
   # the API key is cloud.gemini_api.api_key.

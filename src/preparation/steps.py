@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pipeline_logging import log_step_start
 from preparation.download import download_settings, download_videos, shown_proxy
-from preparation.keyframes import extract_keyframes
+from preparation.keyframes import crop_keyframes, extract_keyframes
 from preparation.manifest import (
     MANIFEST_FIELDS, SPLIT_FIELDS, SPLITS, category_of, manifest_rows_from_list,
     read_manifest_rows, read_splits, selected_content_ids, write_csv,
@@ -93,8 +93,33 @@ def keyframes(context, *, force=False, limit=None, content_ids=None, width=None,
     return {"failure_count": result["failed"]}
 
 
+def crop(context, *, force=False, limit=None, content_ids=None, width=None, height=None, **_):
+    """Cut the extracted keyframes to the input size of a model that sets keyframe_crop."""
+    if width is None or height is None:
+        raise ValueError("crop-keyframes requires --width and --height")
+    visual = context.config["extraction"]["visual_evidence"]
+    config_width, config_height = visual["image_resolution"]
+    if width > config_width or height > config_height:
+        raise ValueError(
+            f"--width {width} --height {height} is larger than the {config_width}x{config_height} "
+            "keyframes; crop-keyframes only cuts"
+        )
+    size = (width, height)
+    workers = _preparation(context).get("keyframe_workers", 4)
+    log_step_start(context, "crop-keyframes", source=context.keyframes_dir,
+                   output=context.cropped_keyframes_dir(size), size=list(size), force=force,
+                   workers=workers)
+    selected = content_ids or selected_content_ids(context, limit=limit)
+    result = crop_keyframes(context, selected, size, force=force, workers=workers)
+    print(f"[CROP] videos={result['videos']} keyframes={result['keyframes']} "
+          f"new_frames={result['new_frames']} not_extracted={result['missing_keyframes']} "
+          f"failed={result['failed']}", flush=True)
+    return {"failure_count": result["failed"]}
+
+
 STEP_HANDLERS = {
     "make-split": make_split,
     "download-videos": download,
     "extract-keyframes": keyframes,
+    "crop-keyframes": crop,
 }

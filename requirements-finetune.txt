@@ -11,3 +11,7 @@ transformers==5.14.1
 peft
 torchvision
 pillow
+# Qwen-family students (VisionPsy2): ms-swift reads their images with qwen_vl_utils and
+# checks for decord when it loads the model.
+qwen_vl_utils>=0.0.14
+decord

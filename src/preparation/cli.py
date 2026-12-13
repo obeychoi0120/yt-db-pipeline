@@ -20,7 +20,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--content-id", dest="content_ids", nargs="+", help="Only these videos.")
     parser.add_argument(
         "--force", action="store_true",
-        help="make-split: reassign every video. extract-keyframes: extract again.",
+        help="make-split: reassign every video. extract-keyframes: extract again. "
+        "crop-keyframes: cut again.",
     )
     parser.add_argument(
         "--fhd", action="store_true",
@@ -36,9 +37,14 @@ def main(argv: list[str] | None = None) -> int:
         "--width", type=int,
         help="extract-keyframes: keyframe width in pixels instead of "
         "extraction.visual_evidence.image_resolution; frames go to "
-        "resized_keyframes/<width>_<height>/.",
+        "resized_keyframes/<width>_<height>/. crop-keyframes (with --height): the size the "
+        "extracted keyframes are centre-cut to, for a model that sets keyframe_crop; frames go "
+        "to cropped_keyframes/<width>_<height>_from_<keyframe size>/.",
     )
-    parser.add_argument("--height", type=int, help="extract-keyframes: keyframe height in pixels.")
+    parser.add_argument(
+        "--height", type=int,
+        help="extract-keyframes: keyframe height in pixels. crop-keyframes: the cut height.",
+    )
     args = parser.parse_args(argv)
     try:
         if args.limit is not None and args.limit <= 0:

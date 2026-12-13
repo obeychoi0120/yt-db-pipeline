@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from artifact_io import atomic_write_json, atomic_write_jsonl, file_fingerprint, read_json, read_jsonl
 from extraction.semantic_graph import parse_or_repair_graph
 from extraction.semantic_graph.serialize import prompt_form, serialize_graph
@@ -37,16 +39,27 @@ def build_record(prompt: str, target: str, images: list[str], content_id: str, s
     }
 
 
-def build_dataset(context, *, teacher, schema, min_scene_score=None, allow_prompt_mismatch=False):
+def sft_dir(context, student: str | None = None) -> Path:
+    """The dataset of one student; without a student, the shared one on the extracted keyframes."""
+    return context.run_root / ("sft" if student is None else f"sft_{student}")
+
+
+def build_dataset(context, *, teacher, schema, student=None, min_scene_score=None,
+                  allow_prompt_mismatch=False):
+    """``student`` names the model to train: its records point at the frames it reads in
+    extraction (the cut ones when it sets keyframe_crop), so training sees the same pixels."""
     settings = finetuning_settings(context)
     threshold = settings["min_scene_score"] if min_scene_score is None else min_scene_score
     prompt_path = context.prompt_path(schema)
     prompt = prompt_path.read_text(encoding="utf-8")
     form = prompt_form(prompt)
-    output_dir = context.run_root / "sft"
+    output_dir = sft_dir(context, student)
+    crop = context.keyframe_crop(student) if student is not None else None
+    frames_root = context.model_keyframes_dir(student)
     log_step_start(context, "build-dataset", teacher=teacher, prompt=prompt_path, form=form,
                    min_scene_score=threshold, score_units=settings["score_units"],
-                   output_dir=output_dir)
+                   **({"student": student} if student is not None else {}),
+                   keyframes=frames_root, output_dir=output_dir)
     identity = read_json(context.scene_dir(teacher) / "generation_identity.json")["identity"]
     prompt_hash = file_fingerprint(prompt_path)
     if identity["prompt_hash"] != prompt_hash and not allow_prompt_mismatch:
@@ -56,6 +69,9 @@ def build_dataset(context, *, teacher, schema, min_scene_score=None, allow_promp
         )
     stats = {"teacher": teacher, "prompt_path": str(prompt_path), "prompt_hash": prompt_hash,
              "form": form, "min_scene_score": threshold, "score_units": settings["score_units"],
+             **({"student": student} if student is not None else {}),
+             "keyframes_dir": str(frames_root),
+             **({"keyframe_crop": list(crop)} if crop is not None else {}),
              "splits": {}}
     videos = {}
     for split in ("train", "val"):
@@ -63,7 +79,7 @@ def build_dataset(context, *, teacher, schema, min_scene_score=None, allow_promp
         counts = {"videos": 0, "scenes": 0, "kept": 0, "not_serializable": 0,
                   "below_score": 0, "not_scored": 0}
         try:
-            visuals = visual_rows(context, split=split)
+            visuals = visual_rows(context, split=split, model=student)
         except RuntimeError:
             visuals = []
         for visual in visuals:
@@ -97,6 +113,14 @@ def build_dataset(context, *, teacher, schema, min_scene_score=None, allow_promp
                 except ValueError:
                     counts["not_serializable"] += 1
                     continue
+                missing = [path for path in frames[scene_idx] if not Path(path).is_file()]
+                if missing:
+                    raise RuntimeError(
+                        f"{cid} scene {scene_idx}: keyframe not found: {missing[0]}; run "
+                        "python -m preparation extract-keyframes"
+                        + (f" and crop-keyframes --width {crop[0]} --height {crop[1]}"
+                           if crop is not None else "")
+                    )
                 records.append(build_record(prompt, target, frames[scene_idx], cid, scene_idx))
                 counts["kept"] += 1
         videos[split] = {record["content_id"] for record in records}

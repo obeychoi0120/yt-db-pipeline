@@ -28,8 +28,14 @@ GEMINI_THREADS = 32
 
 
 def engine_settings(context, model):
-    """vLLM engine arguments: extraction.vllm plus the model's multimodal processor kwargs."""
+    """vLLM engine arguments: extraction.vllm, the model's own vllm values over them (such as
+    max_model_len for a device's context length), and its multimodal processor kwargs."""
     settings = dict(context.config["extraction"].get("vllm") or {})
+    own = context.model_settings(model).get("vllm")
+    if own is not None:
+        if not isinstance(own, dict):
+            raise ValueError(f"extraction.models.{model}.vllm must be a mapping of vLLM settings")
+        settings.update(own)
     processor = context.model_settings(model).get("mm_processor_kwargs")
     if processor:
         settings["mm_processor_kwargs"] = dict(processor)
@@ -72,6 +78,10 @@ def prompt_provenance(
     settings["visual_evidence"] = {
         **extraction["visual_evidence"], "keyframe_position": KEYFRAME_POSITION,
     }
+    crop = context.keyframe_crop(model)
+    if crop is not None:
+        # Recorded only when set, so the identity of every other model stays as it was.
+        settings["visual_evidence"]["keyframe_crop"] = list(crop)
     settings["response_parser"] = GRAPH_PARSER_VERSION
     return {
         "scene_arm": scene_arm(model),
@@ -138,7 +148,7 @@ def extract_graph_scenes(
     log_step_start(
         context, stage, model=model, model_settings=context.model_settings(model),
         prompt=path, output_dir=scene_dir, max_new_tokens=context.max_new_tokens(model),
-        force=force,
+        keyframes=context.model_keyframes_dir(model), force=force,
         **({"split": split} if split else {}),
         **({"limit": limit} if limit else {}),
         **({"repetition_penalty": repetition_penalty} if repetition_penalty is not None else {}),
@@ -155,7 +165,7 @@ def extract_graph_scenes(
     penalties = provenance["settings"].get("repetition_penalty", [1.0])
     ensure_generation_identity(scene_dir, provenance, force=force)
     (scene_dir / "generation_stats.json").unlink(missing_ok=True)
-    visuals = visual_rows(context, split=split, limit=limit)
+    visuals = visual_rows(context, split=split, limit=limit, model=model)
     prepare_rows = partial(
         scene_generation_rows,
         prompt=prompt,

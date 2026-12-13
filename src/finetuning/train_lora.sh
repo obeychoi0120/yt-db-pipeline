@@ -7,8 +7,15 @@
 #       --model <model view> --train-data <run>/sft/train.jsonl --val-data <run>/sft/val.jsonl \
 #       --output-dir <run>/lora [--epochs 3] [-- extra swift sft args...]
 #
-# --model must be the directory made by `python -m finetuning model-view`, so that the
+# Gemma: --model must be the directory made by `python -m finetuning model-view`, so that the
 # image token budget is the same as in extraction.
+#
+# VisionPsy2 (Qwen3.5 family): --model is the checkpoint itself; the image tokens follow the
+# image size, so the dataset must come from `build-dataset --student <model>` (frames already
+# cut to keyframe_crop). Pass the model type, the template and the device's context length:
+#   --model-type qwen3_5 --template qwen3_5 -- --max_length 3072
+# ms-swift drops a sample longer than --max_length. The qwen3_5 template writes the empty
+# think block the checkpoint's chat template pre-fills, so training matches extraction.
 #
 # GPUs: --gpus 0,1 (default: CUDA_VISIBLE_DEVICES, else every GPU). With several GPUs each
 # gets its own process (DDP, NPROC_PER_NODE). One process seeing several GPUs would split the
