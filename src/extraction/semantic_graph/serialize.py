@@ -6,27 +6,45 @@ import re
 
 from extraction.semantic_graph.parser import GraphTextError, _parse_context_actions
 
-FORMS = ("id", "name")
+# id: ``id: kind`` entities (v8_2). name: entity names with labelled, optional role slots
+# (v9_base: ``; tool: knife; place: kitchen``). name_fixed: entity names with both role slots
+# always written, unlabelled (v9_short, v10: ``; knife; kitchen``).
+FORMS = ("id", "name", "name_fixed")
+SLOT_LABELS = ("tool:", "place:")
 
 
 def prompt_form(prompt_text: str) -> str:
-    """"id" when the prompt's first example declares ``id: kind`` entities, else "name"."""
+    """The output form of a prompt, read from its examples.
+
+    "id" when the first example with entities declares ``id: kind`` rows. A name-form prompt is
+    "name_fixed" when its example actions write unlabelled role slots, else "name".
+    """
     examples = prompt_text.split("[Examples]", 1)[-1]
+    form = None
+    unlabelled = False
     for block in examples.split("[Context]")[1:]:
         lines = ("[Context]" + block).rstrip().splitlines()
         if "[Actions]" not in lines:
             continue
+        start = lines.index("[Actions]")
         end = next(
-            (i for i, line in enumerate(lines) if not line.strip() and i > lines.index("[Actions]")),
+            (i for i, line in enumerate(lines) if not line.strip() and i > start),
             len(lines),
         )
         try:
             graph, named = _parse_context_actions("\n".join(lines[:end]), repair=False)
         except GraphTextError:
             continue
-        if graph["entities"]:
-            return "name" if named else "id"
-    raise ValueError("the prompt has no example with entities to tell its output form")
+        if form is None and graph["entities"]:
+            form = "name" if named else "id"
+        for line in lines[start + 1:end]:
+            slots = [slot.strip() for slot in line.split(";")[1:]]
+            unlabelled = unlabelled or any(
+                slot and not slot.startswith(SLOT_LABELS) for slot in slots
+            )
+    if form is None:
+        raise ValueError("the prompt has no example with entities to tell its output form")
+    return "name_fixed" if form == "name" and unlabelled else form
 
 
 def _reference(value, names=None):
@@ -38,7 +56,8 @@ def _reference(value, names=None):
 
 
 def serialize_graph(graph: dict, form: str = "id") -> str:
-    """Canonical text of one graph in ID form (v8_2) or name form (v9_base)."""
+    """Canonical text of one graph in ID form (v8_2), name form with labelled slots (v9_base)
+    or name form with both slots always written (v9_short, v10)."""
     if form not in FORMS:
         raise ValueError(f"form must be one of {', '.join(FORMS)}")
     lines = [
@@ -49,14 +68,15 @@ def serialize_graph(graph: dict, form: str = "id") -> str:
         "[Entities]",
     ]
     names = None
-    if form == "name":
+    named = form != "id"
+    if named:
         names = {entity["id"]: entity["name"] for entity in graph["entities"]}
         if len(set(names.values())) != len(names):
             raise ValueError("name form needs unique entity names")
         if any(re.search(r"[;:]| - ", name) for name in names.values()):
             raise ValueError("name form cannot hold names with delimiters")
     for entity in graph["entities"]:
-        head = entity["name"] if form == "name" else f"{entity['id']}: {entity['name']}"
+        head = entity["name"] if named else f"{entity['id']}: {entity['name']}"
         lines.append("; ".join([head, *entity["attributes"]]))
     if not graph["entities"]:
         lines.append("none")
@@ -66,7 +86,7 @@ def serialize_graph(graph: dict, form: str = "id") -> str:
             [_reference(action["actor"], names), action["action"], _reference(action["target"], names)]
         )
         tool, place = _reference(action["tool"], names), _reference(action["place"], names)
-        if form == "id":
+        if form != "name":
             lines.append(f"{body}; {tool}; {place}")
         else:
             # Omitted slots mean tool none and place unknown.

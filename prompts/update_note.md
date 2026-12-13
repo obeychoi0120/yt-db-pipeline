@@ -12,6 +12,25 @@
 
 **개선 흐름: 콘텐츠 맥락과 행동을 분리 → 같은 주제 안의 차별점 보존 → 행동별 역할과 불확실성 명확화 → receiver 제거로 역할 구분 부담 축소 → 이름 직접 참조와 모델 크기별 프롬프트 분리 → 규칙 문장 간소화(v10, 효과 미검증) → tool·place 라벨화와 줄 배치 템플릿(v9·v10, 효과 미검증) → 행동 반복 방지 규칙(v9·v10, 효과 미검증) → v10 tool·place 라벨 제거와 고정 두 칸(효과 미검증).**
 
+### 2026-12-11: v9_short·v10의 LoRA 정답을 고정 두 칸 형식으로 직렬화
+
+프롬프트 파일은 바꾸지 않았습니다. 연동 코드(`src/extraction/semantic_graph/serialize.py`)만 고쳤습니다.
+
+**변경 이유.** VisionPsy2-850M의 LoRA 데이터를 v10 교사 Run(`R03_v10_261211`)으로 만들어 보니, 정답의 행동 줄이 v9_base식 라벨(`girl - holding arm of - boy; place: rocky canyon`)로 쓰였습니다. v10과 v9_short가 요구하는 형식은 라벨 없는 고정 두 칸(`girl - holding arm of - boy; none; rocky canyon`)입니다. 그대로 학습하면 학생은 프롬프트가 설명하는 형식과 다른 출력을 배웁니다.
+
+**연동 변경.**
+
+| 항목 | 이전 | 현재 |
+| --- | --- | --- |
+| `prompt_form` | `id`(v8_2) 또는 `name`(이름 형식 전부) | 이름 형식을 둘로 구분: 예시의 행동 줄에 라벨 없는 칸이 있으면 `name_fixed`(v9_short, v10), 없으면 `name`(v9_base, v9_extended) |
+| `serialize_graph` | 이름 형식은 항상 `; tool: …; place: …`(없는 칸은 생략) | `name_fixed`는 `; tool; place` 두 칸을 항상 씀(도구 없음 `none`, 장소 모름 `unknown`) |
+
+파서는 바꾸지 않았습니다. 두 형식 모두 지금처럼 읽으며 파서 버전(`graph-text/v25`)도 그대로입니다. v8_2와 v9_base로 만드는 LoRA 정답은 이전과 같습니다. Judge 입력(`serialize_graph(..., "id")`)도 그대로입니다.
+
+**검증한 것.** v8_2·v9_base·v9_short·v10 프롬프트의 예시를 파싱한 뒤 다시 직렬화하면 예시 원문과 글자 단위로 같습니다(`tests/test_scoring.py`). `R03_v10_261211`의 교사 장면 154개로 만든 정답이 모두 `native`로 파싱됩니다.
+
+**미검증.** 이 형식으로 학습한 학생의 출력 품질은 측정하지 않았습니다.
+
 ### 2026-12-11: v10 신규 (v9_short 기반, 온디바이스 Context Length 3K용)
 
 [scene_graph_v10](../prompts/scene_graph_v10.md)을 새로 만들었습니다. [v9_short](../prompts/scene_graph_v9_short.md)는 바꾸지 않았습니다. 2026-11-13에 있던 v10_core·v10_extended(삭제됨)와는 무관하며, v9_short에서 다시 출발한 파일입니다.

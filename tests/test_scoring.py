@@ -24,12 +24,18 @@ ID_GRAPH = parse_or_repair_graph(
 ).graph
 
 
-@pytest.mark.parametrize("name,form", [("scene_graph_v8_2.md", "id"), ("scene_graph_v9_base.md", "name")])
+@pytest.mark.parametrize("name,form", [
+    ("scene_graph_v8_2.md", "id"), ("scene_graph_v9_base.md", "name"),
+    ("scene_graph_v9_short.md", "name_fixed"), ("scene_graph_v10.md", "name_fixed"),
+])
 def test_serialized_examples_parse_back_to_the_same_graph(name, form):
     assert prompt_form((PROMPTS / name).read_text(encoding="utf-8")) == form
     for text in prompt_examples(name):
         graph = parse_or_repair_graph(text).graph
-        again = parse_or_repair_graph(serialize_graph(graph, form))
+        target = serialize_graph(graph, form)
+        # The LoRA target is written the way the prompt's own examples are.
+        assert target == text
+        again = parse_or_repair_graph(target)
         assert again.parse_mode == "native" and again.graph == graph
 
 
