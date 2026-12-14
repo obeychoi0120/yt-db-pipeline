@@ -32,7 +32,17 @@ LINEAR_NAMES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", 
 BROKEN_ROPE = {"cohere_compass": ((5, 17), (5, 21))}
 
 
-def check_transformers(model_type: str, version: str) -> None:
+def check_transformers(model_type: str, version: str, known=None) -> None:
+    """Refuse a transformers that cannot build the model, or builds it with a known bug.
+
+    ``known`` holds the model types this transformers has (CONFIG_MAPPING_NAMES); without
+    the model's type, AutoProcessor falls back to a bare tokenizer and training fails late.
+    """
+    if known is not None and model_type not in known:
+        raise RuntimeError(
+            f"transformers {version} has no model type {model_type!r}; run in the environment "
+            "with requirements-finetune-peft.txt (northmicro_ft), not the ms-swift one"
+        )
     span = BROKEN_ROPE.get(model_type)
     if span is None:
         return
@@ -219,7 +229,10 @@ def main(argv=None) -> int:
     from transformers import AutoModelForImageTextToText, AutoProcessor, Trainer, TrainingArguments
 
     config = json.loads((Path(args.model) / "config.json").read_text(encoding="utf-8"))
-    check_transformers(config.get("model_type", ""), transformers.__version__)
+    from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
+
+    check_transformers(config.get("model_type", ""), transformers.__version__,
+                       known=CONFIG_MAPPING_NAMES)
     processor = AutoProcessor.from_pretrained(args.model)
     splits = {}
     for name, path in (("train", args.train_data), ("val", args.val_data)):

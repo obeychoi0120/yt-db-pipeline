@@ -143,6 +143,10 @@ def test_transformers_with_the_wrong_rope_is_refused():
     for version in ("5.16.1", "5.21.0"):
         check_transformers("cohere_compass", version)
     check_transformers("gemma4", "5.19.0")
+    # An environment whose transformers lacks the model (the ms-swift one, 5.14.1).
+    with pytest.raises(RuntimeError, match="no model type 'cohere_compass'.*northmicro_ft"):
+        check_transformers("cohere_compass", "5.14.1", known={"gemma4": "Gemma4Config"})
+    check_transformers("cohere_compass", "5.16.1", known={"cohere_compass": "CohereCompassConfig"})
 
 
 def test_merge_tool_follows_the_checkpoint(tmp_path):
