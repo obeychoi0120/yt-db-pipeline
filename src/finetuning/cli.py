@@ -15,14 +15,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--student",
         help="build-dataset: the model to train. Its records use the frames it reads in "
-        "extraction (keyframe_crop) and go to sft_<student>/; default: sft/ on the extracted "
+        "extraction (keyframe_crop) and go to sft/<student>/; default: sft/ on the extracted "
         "keyframes.",
     )
     parser.add_argument("--min-scene-score", type=float,
                         help="build-dataset: drop teacher scenes scored below this.")
     parser.add_argument("--allow-prompt-mismatch", action="store_true")
     parser.add_argument("--model", help="model-view: the Gemma student, such as gemma4_e2b.")
-    parser.add_argument("--training-dir", help="merge: the ms-swift output directory.")
+    parser.add_argument("--training-dir", help="merge: the output directory of train_lora.sh.")
     parser.add_argument("--output", help="model-view / merge: the directory to create.")
     args = parser.parse_args(argv)
     try:

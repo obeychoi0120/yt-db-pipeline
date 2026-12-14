@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "yt-db-pipeline"
 version = "0.1.0"
-description = "YouTube scene graphs: Gemini teacher, Gemma and VisionPsy2 students, d3 scoring and LoRA fine-tuning"
+description = "YouTube scene graphs: Gemini teacher, Gemma, VisionPsy2 and North-Micro-Vision students, d3 scoring and LoRA fine-tuning"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

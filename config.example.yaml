@@ -85,6 +85,21 @@ extraction:
       keyframe_crop: [640, 352]
       vllm: {max_model_len: 3072}
       scene_max_new_tokens: 512
+    # North-Micro-Vision-Instruct (Cohere, model_type cohere_compass): the same image token rule
+    # as VisionPsy2, so it reads the same 640x352 frames (220 tokens per keyframe). ms-swift does
+    # not support it: LoRA runs with train_lora.sh --trainer peft (requirements-finetune-peft.txt).
+    northmicro:
+      backend: vllm
+      path: /path/to/models/North-Micro-Vision-Instruct
+      keyframe_crop: [640, 352]
+      vllm: {max_model_len: 3072}
+      scene_max_new_tokens: 512
+    northmicro_lora:
+      backend: vllm
+      path: artifacts/models/northmicro_lora
+      keyframe_crop: [640, 352]
+      vllm: {max_model_len: 3072}
+      scene_max_new_tokens: 512
 
   # Decisions API steps (extract-iab-gt, extract-segment-gt, classify-umd-categories);
   # the API key is cloud.gemini_api.api_key.

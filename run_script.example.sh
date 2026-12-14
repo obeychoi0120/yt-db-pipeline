@@ -54,7 +54,7 @@ conda activate $FT_ENV
 MODEL_VIEW=artifacts/models/gemma4_e2b_view
 TRAIN_DATA=artifacts/runs/$RUN_ID/sft/train.jsonl
 VAL_DATA=artifacts/runs/$RUN_ID/sft/val.jsonl
-LORA_DIR=artifacts/runs/$RUN_ID/lora
+LORA_DIR=artifacts/runs/$RUN_ID/lora/gemma4_e2b
 bash src/finetuning/train_lora.sh --model $MODEL_VIEW --train-data $TRAIN_DATA --val-data $VAL_DATA --output-dir $LORA_DIR --epochs 3
 python -m finetuning merge --training-dir $LORA_DIR --output artifacts/models/gemma4_e2b_lora
 conda activate $MAIN_ENV
@@ -84,12 +84,12 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 # python -m scoring judge-recall --run-id $RUN_ID --targets gemini visionpsy2 --split val $JUDGE
 # python -m scoring report --run-id $RUN_ID --targets gemini visionpsy2 --split val
 #
-# 5'. LoRA: 데이터는 sft_visionpsy2/에 잘라 낸 프레임 경로로 만들어지고, model-view는 필요 없습니다.
+# 5'. LoRA: 데이터는 sft/visionpsy2/에 잘라 낸 프레임 경로로 만들어지고, model-view는 필요 없습니다.
 # python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student visionpsy2 --min-scene-score 0.7
 # conda activate $FT_ENV
 # VP2_MODEL=/path/to/models/VisionPsy2-850M
-# VP2_DATA=artifacts/runs/$RUN_ID/sft_visionpsy2
-# VP2_LORA_DIR=artifacts/runs/$RUN_ID/lora_visionpsy2
+# VP2_DATA=artifacts/runs/$RUN_ID/sft/visionpsy2
+# VP2_LORA_DIR=artifacts/runs/$RUN_ID/lora/visionpsy2
 # bash src/finetuning/train_lora.sh --model $VP2_MODEL --model-type qwen3_5 --template qwen3_5 \
 #     --train-data $VP2_DATA/train.jsonl --val-data $VP2_DATA/val.jsonl --output-dir $VP2_LORA_DIR \
 #     --epochs 3 --max-length 3072
@@ -104,3 +104,36 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 # python -m scoring judge-recall --run-id $RUN_ID --targets gemini visionpsy2 visionpsy2_lora --split test $JUDGE
 # python -m scoring report --run-id $RUN_ID --targets visionpsy2 visionpsy2_lora --split test
 # python -m scoring calc-f1-agreement --run-id $RUN_ID --students visionpsy2 visionpsy2_lora --split test
+
+# ---------------------------------------------------------------------------------------------
+# North-Micro-Vision-Instruct를 학생으로 쓸 때: VisionPsy2와 같은 640x352 프레임과 v10 프롬프트를 씁니다.
+#   config.yaml의 extraction.models에 northmicro(keyframe_crop: [640, 352])가 있어야 합니다.
+#   ms-swift가 지원하지 않아 LoRA는 PEFT로 학습합니다: requirements-finetune-peft.txt를 설치한 NM_ENV.
+#
+# 2'·3'. 학생 추출과 채점 (val)
+# python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model northmicro --split val
+# python -m scoring judge-precision --run-id $RUN_ID --target northmicro --split val $JUDGE
+# python -m scoring judge-recall --run-id $RUN_ID --targets gemini northmicro --split val $JUDGE
+# python -m scoring report --run-id $RUN_ID --targets gemini northmicro --split val
+#
+# 5'. LoRA
+# python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student northmicro --min-scene-score 0.7
+# NM_ENV=northmicro_ft
+# conda activate $NM_ENV
+# NM_MODEL=/path/to/models/North-Micro-Vision-Instruct
+# NM_DATA=artifacts/runs/$RUN_ID/sft/northmicro
+# NM_LORA_DIR=artifacts/runs/$RUN_ID/lora/northmicro
+# bash src/finetuning/train_lora.sh --trainer peft --model $NM_MODEL --model-type cohere_compass \
+#     --train-data $NM_DATA/train.jsonl --val-data $NM_DATA/val.jsonl --output-dir $NM_LORA_DIR \
+#     --epochs 3 --max-length 3072
+# python -m finetuning merge --training-dir $NM_LORA_DIR --output artifacts/models/northmicro_lora
+# conda activate $MAIN_ENV
+#
+# 6'. 최종 평가 (test): config.yaml에 northmicro_lora(northmicro와 같은 설정에 path만 병합 모델로)를 추가한 뒤
+# python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model northmicro --split test
+# python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model northmicro_lora --split test
+# python -m scoring judge-precision --run-id $RUN_ID --target northmicro --split test $JUDGE
+# python -m scoring judge-precision --run-id $RUN_ID --target northmicro_lora --split test $JUDGE
+# python -m scoring judge-recall --run-id $RUN_ID --targets gemini northmicro northmicro_lora --split test $JUDGE
+# python -m scoring report --run-id $RUN_ID --targets northmicro northmicro_lora --split test
+# python -m scoring calc-f1-agreement --run-id $RUN_ID --students northmicro northmicro_lora --split test

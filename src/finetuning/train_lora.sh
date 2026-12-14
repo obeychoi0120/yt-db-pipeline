@@ -5,7 +5,7 @@
 # Run inside the conda env that has ms-swift (requirements-finetune.txt):
 #   bash src/finetuning/train_lora.sh \
 #       --model <model view> --train-data <run>/sft/train.jsonl --val-data <run>/sft/val.jsonl \
-#       --output-dir <run>/lora [--epochs 3] [-- extra swift sft args...]
+#       --output-dir <run>/lora/<model> [--epochs 3] [-- extra swift sft args...]
 #
 # Gemma: --model must be the directory made by `python -m finetuning model-view`, so that the
 # image token budget is the same as in extraction.
@@ -17,6 +17,13 @@
 # ms-swift drops a sample longer than --max-length. The qwen3_5 template writes the empty
 # think block the checkpoint's chat template pre-fills, so training matches extraction.
 #
+# North-Micro-Vision (cohere_compass): ms-swift has no model type for it, so it trains with
+# PEFT (src/finetuning/train_lora_peft.py) in the env of requirements-finetune-peft.txt.
+# The data comes from `build-dataset --student northmicro` as for VisionPsy2:
+#   --trainer peft --model-type cohere_compass --max-length 3072
+# The PEFT trainer renders the checkpoint's own chat template (--template is not used) and
+# writes the same checkpoint layout, so `python -m finetuning merge` works the same way.
+#
 # The script stops before training when --model-type is not the checkpoint's own model_type
 # (config.json), or when the training images are not a size the checkpoint reads as they are.
 #
@@ -25,10 +32,11 @@
 # model across them (device_map auto), which ms-swift's Gemma 4 forward does not support:
 # "Expected all tensors to be on the same device". The global batch stays 16 for any count.
 #
-# Optional: --model-type (gemma4), --template (gemma4_nothinking, the ms-swift default for
-# E2B; a local directory name cannot select it), --lora-rank (16), --lora-alpha (32),
-# --target-modules (all-linear), --learning-rate (1e-4), --max-retries (3),
-# --max-length (tokens per sample; none by default).
+# Optional: --trainer (swift or peft; swift), --model-type (gemma4), --template
+# (gemma4_nothinking, the ms-swift default for E2B; a local directory name cannot select it),
+# --lora-rank (16), --lora-alpha (32), --target-modules (all-linear), --learning-rate (1e-4),
+# --max-retries (3), --max-length (tokens per sample; none by default), --per-device-batch (2;
+# the global batch stays 16 through gradient accumulation).
 # all-linear with the vision tower and aligner frozen adapts the language model's linear
 # layers only. Plain names such as "q_proj v_proj" also match Gemma 4 vision/audio layers
 # (Gemma4ClippableLinear), which PEFT cannot wrap.
@@ -40,6 +48,7 @@ TRAIN_DATA=""
 VAL_DATA=""
 OUTPUT_DIR=""
 NUM_EPOCHS=3
+TRAINER=swift
 MODEL_TYPE=gemma4
 TEMPLATE=gemma4_nothinking
 LORA_RANK=16
@@ -60,6 +69,7 @@ while [ $# -gt 0 ]; do
         --val-data) VAL_DATA="$2"; shift 2 ;;
         --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
         --epochs) NUM_EPOCHS="$2"; shift 2 ;;
+        --trainer) TRAINER="$2"; shift 2 ;;
         --model-type) MODEL_TYPE="$2"; shift 2 ;;
         --template) TEMPLATE="$2"; shift 2 ;;
         --lora-rank) LORA_RANK="$2"; shift 2 ;;
@@ -68,6 +78,7 @@ while [ $# -gt 0 ]; do
         --learning-rate) LEARNING_RATE="$2"; shift 2 ;;
         --max-retries) MAX_RETRIES="$2"; shift 2 ;;
         --max-length) MAX_LENGTH="$2"; shift 2 ;;
+        --per-device-batch) PER_DEVICE_BATCH="$2"; shift 2 ;;
         --gpus) GPUS="$2"; shift 2 ;;
         --) shift; EXTRA_ARGS=("$@"); break ;;
         *) echo "[ERROR] unknown argument: $1"; exit 1 ;;
@@ -84,11 +95,23 @@ done
 for path in "$TRAIN_DATA" "$VAL_DATA"; do
     [ -s "$path" ] || { echo "[ERROR] dataset missing or empty: $path"; exit 1; }
 done
-# The pip package named "swift" is OpenStack Swift, not ms-swift: never auto-install it.
-command -v swift >/dev/null 2>&1 || { echo "[ERROR] 'swift' (ms-swift) not found; activate its env"; exit 1; }
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+case "$TRAINER" in
+    swift)
+        # The pip package named "swift" is OpenStack Swift, not ms-swift: never auto-install it.
+        command -v swift >/dev/null 2>&1 \
+            || { echo "[ERROR] 'swift' (ms-swift) not found; activate its env"; exit 1; } ;;
+    peft)
+        python -c "import peft, transformers" 2>/dev/null \
+            || { echo "[ERROR] peft not found; activate the env of requirements-finetune-peft.txt"; exit 1; } ;;
+    *) echo "[ERROR] --trainer must be swift or peft: $TRAINER"; exit 1 ;;
+esac
 read -r -a TARGET_MODULE_LIST <<< "$TARGET_MODULES"
 LENGTH_ARGS=()
-[ -n "$MAX_LENGTH" ] && LENGTH_ARGS=(--max_length "$MAX_LENGTH")
+if [ -n "$MAX_LENGTH" ]; then
+    if [ "$TRAINER" = peft ]; then LENGTH_ARGS=(--max-length "$MAX_LENGTH")
+    else LENGTH_ARGS=(--max_length "$MAX_LENGTH"); fi
+fi
 
 # The checkpoint decides what is trained, whatever its directory is called: stop when it is
 # not the model the arguments name, or when its processor would resize the training images.
@@ -144,10 +167,45 @@ else
 fi
 GRAD_ACCUM=$(( (GLOBAL_BATCH + PER_DEVICE_BATCH * GPU_COUNT - 1) / (PER_DEVICE_BATCH * GPU_COUNT) ))
 
-echo "model=$MODEL_PATH type=$MODEL_TYPE train=$TRAIN_DATA val=$VAL_DATA out=$OUTPUT_DIR epochs=$NUM_EPOCHS"
+echo "trainer=$TRAINER model=$MODEL_PATH type=$MODEL_TYPE train=$TRAIN_DATA val=$VAL_DATA out=$OUTPUT_DIR epochs=$NUM_EPOCHS"
 echo "gpus=$GPUS processes=$GPU_COUNT batch=$PER_DEVICE_BATCH x $GPU_COUNT x $GRAD_ACCUM (accumulation)"
 
+run_peft() {
+    # One run directory per fresh start, named like ms-swift's (v<N>-<time>); a resumed run
+    # keeps writing to the directory of its checkpoint.
+    local run_dir resume_args=() launcher=(python)
+    if [ -n "$1" ]; then
+        run_dir=$(dirname "$1")
+        resume_args=(--resume-from-checkpoint "$1")
+        echo "[resume] $1"
+    else
+        local last
+        last=$(find "$OUTPUT_DIR" -mindepth 1 -maxdepth 1 -type d -name 'v*-*' -printf '%f\n' \
+            | sed -nE 's/^v([0-9]+)-.*/\1/p' | sort -n | tail -1)
+        run_dir="$OUTPUT_DIR/v$(( ${last:--1} + 1 ))-$(date +%Y%m%d-%H%M%S)"
+    fi
+    [ "$GPU_COUNT" -gt 1 ] && launcher=(torchrun --standalone --nproc_per_node "$GPU_COUNT")
+    PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}" \
+    PYTHONPATH="$SRC_DIR${PYTHONPATH:+:$PYTHONPATH}" "${launcher[@]}" -m finetuning.train_lora_peft \
+        --model "$MODEL_PATH" \
+        --train-data "$TRAIN_DATA" \
+        --val-data "$VAL_DATA" \
+        --run-dir "$run_dir" \
+        --epochs "$NUM_EPOCHS" \
+        --lora-rank "$LORA_RANK" \
+        --lora-alpha "$LORA_ALPHA" \
+        --target-modules "${TARGET_MODULE_LIST[@]}" \
+        --learning-rate "$LEARNING_RATE" \
+        --per-device-batch "$PER_DEVICE_BATCH" \
+        --grad-accum "$GRAD_ACCUM" \
+        --seed 42 \
+        "${LENGTH_ARGS[@]}" \
+        "${resume_args[@]}" \
+        "${EXTRA_ARGS[@]}"
+}
+
 run_sft() {
+    if [ "$TRAINER" = peft ]; then run_peft "$1"; return; fi
     local resume_args=()
     [ -n "$1" ] && resume_args=(--resume_from_checkpoint "$1") && echo "[resume] $1"
     swift sft \

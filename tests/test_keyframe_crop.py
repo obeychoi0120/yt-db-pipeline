@@ -196,7 +196,7 @@ def test_build_dataset_uses_the_frames_of_the_student(tmp_path, monkeypatch):
         build_dataset(context, teacher="gemini", schema=str(schema), student="vp2")
     steps.crop(context, width=640, height=352)
     build_dataset(context, teacher="gemini", schema=str(schema), student="vp2")
-    output = context.run_root / "sft_vp2"
+    output = context.run_root / "sft" / "vp2"
     cut = context.cropped_keyframes_dir((640, 352)) / CONTENT_ID
     record = read_jsonl(output / "train.jsonl")[0]
     assert record["images"] == [str(cut / name) for name in ("0000.png", "0005.png")]

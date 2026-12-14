@@ -40,8 +40,10 @@ def build_record(prompt: str, target: str, images: list[str], content_id: str, s
 
 
 def sft_dir(context, student: str | None = None) -> Path:
-    """The dataset of one student; without a student, the shared one on the extracted keyframes."""
-    return context.run_root / ("sft" if student is None else f"sft_{student}")
+    """sft/<student>/ for one student; without a student, sft/ itself, the shared dataset on
+    the extracted keyframes."""
+    root = context.run_root / "sft"
+    return root if student is None else root / student
 
 
 def build_dataset(context, *, teacher, schema, student=None, min_scene_score=None,
