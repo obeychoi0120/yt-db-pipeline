@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pipeline_logging import log_step_start
 from preparation.download import download_settings, download_videos, shown_proxy
-from preparation.keyframes import crop_keyframes, extract_keyframes
+from preparation.keyframes import crop_keyframes, extract_keyframes, resize_keyframes
 from preparation.manifest import (
     MANIFEST_FIELDS, SPLIT_FIELDS, SPLITS, category_of, manifest_rows_from_list,
     read_manifest_rows, read_splits, selected_content_ids, write_csv,
@@ -108,13 +108,30 @@ def crop(context, *, force=False, limit=None, content_ids=None, width=None, heig
     ``source`` (--from) names the frames to cut, as <width>_<height>; default: the extracted
     keyframes (image_resolution).
     """
+    return _derive(context, "crop", crop_keyframes, force=force, limit=limit,
+                   content_ids=content_ids, width=width, height=height, source=source)
+
+
+def resize(context, *, force=False, limit=None, content_ids=None, width=None, height=None,
+           source=None, **_):
+    """Resize keyframes of one size to the input size of a model that sets keyframe_size.
+
+    ``source`` (--from) names the frames to resize, as <width>_<height>; default: the
+    extracted keyframes (image_resolution).
+    """
+    return _derive(context, "resize", resize_keyframes, force=force, limit=limit,
+                   content_ids=content_ids, width=width, height=height, source=source)
+
+
+def _derive(context, step, run, *, force, limit, content_ids, width, height, source):
+    name = f"{step}-keyframes"
     if width is None or height is None:
-        raise ValueError("crop-keyframes requires --width and --height")
+        raise ValueError(f"{name} requires --width and --height")
     visual = context.config["extraction"]["visual_evidence"]
     source_size = tuple(visual["image_resolution"]) if source is None else parse_size(source)
     source_dir = context.sized_keyframes_dir(source_size)
     size = (width, height)
-    if width > source_size[0] or height > source_size[1]:
+    if step == "crop" and (width > source_size[0] or height > source_size[1]):
         raise ValueError(
             f"--width {width} --height {height} is larger than the "
             f"{source_size[0]}x{source_size[1]} keyframes; crop-keyframes only cuts"
@@ -123,17 +140,17 @@ def crop(context, *, force=False, limit=None, content_ids=None, width=None, heig
         raise ValueError(f"--width {width} --height {height} is the size of the source keyframes")
     if not source_dir.is_dir():
         raise ValueError(
-            f"no keyframes to cut at {source_dir}; run python -m preparation extract-keyframes "
-            f"--width {source_size[0]} --height {source_size[1]}"
+            f"no keyframes to {'cut' if step == 'crop' else step} at {source_dir}; run "
+            "python -m preparation "
+            f"extract-keyframes --width {source_size[0]} --height {source_size[1]}"
         )
     workers = _preparation(context).get("keyframe_workers", 4)
-    log_step_start(context, "crop-keyframes", source=source_dir,
+    log_step_start(context, name, source=source_dir,
                    output=context.sized_keyframes_dir(size), size=list(size), force=force,
                    workers=workers)
     selected = content_ids or selected_content_ids(context, limit=limit)
-    result = crop_keyframes(context, selected, size, source=source_size, force=force,
-                            workers=workers)
-    print(f"[CROP] videos={result['videos']} keyframes={result['keyframes']} "
+    result = run(context, selected, size, source=source_size, force=force, workers=workers)
+    print(f"[{step.upper()}] videos={result['videos']} keyframes={result['keyframes']} "
           f"new_frames={result['new_frames']} not_extracted={result['missing_keyframes']} "
           f"failed={result['failed']}", flush=True)
     return {"failure_count": result["failed"]}
@@ -144,4 +161,5 @@ STEP_HANDLERS = {
     "download-videos": download,
     "extract-keyframes": keyframes,
     "crop-keyframes": crop,
+    "resize-keyframes": resize,
 }

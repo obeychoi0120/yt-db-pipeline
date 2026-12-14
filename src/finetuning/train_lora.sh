@@ -8,7 +8,8 @@
 #       --output-dir <run>/lora/<model> [--epochs 3] [-- extra swift sft args...]
 #
 # Gemma: --model must be the directory made by `python -m finetuning model-view`, so that the
-# image token budget is the same as in extraction.
+# image token budget is the same as in extraction. With keyframe_size, build the dataset with
+# `build-dataset --student <model>` so that it holds the resized frames.
 #
 # VisionPsy2 (Qwen3.5 family): --model is the checkpoint itself; the image tokens follow the
 # image size, so the dataset must come from `build-dataset --student <model>` (frames already
@@ -151,7 +152,8 @@ if unit:
                 f"[ERROR] the training images are {width}x{height}, which a {actual} checkpoint "
                 f"resizes to a multiple of {unit}: {images[0]}\n"
                 "        Build the dataset with `python -m finetuning build-dataset --student "
-                "<model>` so that it holds the frames cut for this model (keyframe_crop)."
+                "<model>` so that it holds the frames made for this model (keyframe_crop, "
+                "keyframe_size)."
             )
 print(f"checkpoint={resolved} model_type={actual}")
 PY

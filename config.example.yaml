@@ -64,6 +64,11 @@ extraction:
       path: /path/to/models/gemma-4-E2B-it
       mm_processor_kwargs: {max_soft_tokens: 140}   # Image token budget per keyframe; must match between extraction and LoRA training.
       scene_max_new_tokens: 512   # output token limit per scene
+      # Without keyframe_size Gemma resizes 640x360 itself to 720x384 (120 tokens). To read frames
+      # resized beforehand, set a size the budget keeps as it is (720x384 is resized again to
+      # 768x384), make them with python -m preparation resize-keyframes --from 640_360 --width 768
+      # --height 384, and build the LoRA data with build-dataset --student gemma4_e2b.
+      # keyframe_size: [768, 384]   # 128 tokens per keyframe
     gemma4_e2b_lora:
       backend: vllm
       path: artifacts/runs/RUN_ID/models/gemma4_e2b_lora

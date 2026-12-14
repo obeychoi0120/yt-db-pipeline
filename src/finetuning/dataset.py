@@ -49,14 +49,15 @@ def sft_dir(context, student: str | None = None) -> Path:
 def build_dataset(context, *, teacher, schema, student=None, min_scene_score=None,
                   allow_prompt_mismatch=False):
     """``student`` names the model to train: its records point at the frames it reads in
-    extraction (the cut ones when it sets keyframe_crop), so training sees the same pixels."""
+    extraction (the cut ones when it sets keyframe_crop, the resized ones when it sets
+    keyframe_size), so training sees the same pixels."""
     settings = finetuning_settings(context)
     threshold = settings["min_scene_score"] if min_scene_score is None else min_scene_score
     prompt_path = context.prompt_path(schema)
     prompt = prompt_path.read_text(encoding="utf-8")
     form = prompt_form(prompt)
     output_dir = sft_dir(context, student)
-    crop = context.keyframe_crop(student) if student is not None else None
+    student_frames = context.model_frames(student)
     frames_root = context.model_keyframes_dir(student)
     log_step_start(context, "build-dataset", teacher=teacher, prompt=prompt_path, form=form,
                    min_scene_score=threshold, score_units=settings["score_units"],
@@ -73,7 +74,8 @@ def build_dataset(context, *, teacher, schema, student=None, min_scene_score=Non
              "form": form, "min_scene_score": threshold, "score_units": settings["score_units"],
              **({"student": student} if student is not None else {}),
              "keyframes_dir": str(frames_root),
-             **({"keyframe_crop": list(crop)} if crop is not None else {}),
+             **({("keyframe_crop" if student_frames[0] == "crop" else "keyframe_size"):
+                 list(student_frames[1])} if student_frames is not None else {}),
              "splits": {}}
     videos = {}
     for split in ("train", "val"):
@@ -120,8 +122,9 @@ def build_dataset(context, *, teacher, schema, student=None, min_scene_score=Non
                     raise RuntimeError(
                         f"{cid} scene {scene_idx}: keyframe not found: {missing[0]}; run "
                         "python -m preparation extract-keyframes"
-                        + (f" and crop-keyframes --width {crop[0]} --height {crop[1]}"
-                           if crop is not None else "")
+                        + (f" and {student_frames[0]}-keyframes --width {student_frames[1][0]} "
+                           f"--height {student_frames[1][1]}"
+                           if student_frames is not None else "")
                     )
                 records.append(build_record(prompt, target, frames[scene_idx], cid, scene_idx))
                 counts["kept"] += 1

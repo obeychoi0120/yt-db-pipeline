@@ -1,4 +1,5 @@
-"""keyframe_crop: a model reads keyframes centre-cut to its input size, in extraction and LoRA data."""
+"""keyframe_crop and keyframe_size: a model reads keyframes cut or resized to its input size,
+in extraction and LoRA data."""
 
 import json
 from pathlib import Path
@@ -11,7 +12,7 @@ from extraction.semantic_graph import parse_or_repair_graph
 from extraction.step_support import visual_rows
 from extraction.steps import engine_settings, prompt_provenance
 from finetuning.dataset import build_dataset
-from pipeline_runtime import ConfigError, RunContext
+from pipeline_runtime import ConfigError, RunContext, kept_sizes, soft_token_size
 from preparation import cli, steps
 from preparation.video.images import centre_cut, verified_image_size
 from tests.test_parser import PROMPTS, prompt_examples
@@ -218,3 +219,111 @@ def test_build_dataset_uses_the_frames_of_the_student(tmp_path, monkeypatch):
     assert read_jsonl(context.run_root / "sft" / "train.jsonl")[0]["images"][0].endswith(
         "640_360/" + CONTENT_ID + "/0000.png"
     )
+
+
+def gemma_checkpoint(tmp_path):
+    """A model directory whose config.json has Gemma 4's vision patch and pooling sizes."""
+    path = tmp_path / "gemma_ckpt"
+    path.mkdir(parents=True)
+    (path / "config.json").write_text(json.dumps(
+        {"model_type": "gemma4", "vision_config": {"patch_size": 16, "pooling_kernel_size": 3}}
+    ), encoding="utf-8")
+    return path
+
+
+def sized_models(tmp_path, size=(768, 384)):
+    return {**MODELS, "sized": {
+        "backend": "vllm", "path": str(gemma_checkpoint(tmp_path)), "scene_max_new_tokens": 512,
+        "mm_processor_kwargs": {"max_soft_tokens": 140}, "keyframe_size": list(size),
+    }}
+
+
+def test_soft_token_size_matches_gemma_resize():
+    # The values the Gemma 4 image processor gives with max_soft_tokens 140.
+    assert soft_token_size((640, 360), 140, 16, 3) == (720, 384)
+    assert soft_token_size((720, 384), 140, 16, 3) == (768, 384)
+    assert soft_token_size((768, 384), 140, 16, 3) == (768, 384)
+    assert soft_token_size((640, 352), 70, 16, 3) == (528, 288)
+    assert kept_sizes((720, 384), 140, 16, 3).startswith("768x384 (128 tokens), 720x432")
+
+
+def test_keyframe_size_setting(tmp_path):
+    context = make_context(tmp_path, sized_models(tmp_path))
+    assert context.keyframe_size("sized") == (768, 384)
+    assert context.model_frames("sized") == ("resize", (768, 384))
+    assert context.model_frames("vp2") == ("crop", (640, 352))
+    assert context.model_frames("gemma") is None and context.model_frames(None) is None
+    assert context.model_keyframes_dir("sized") == context.preparation_dir / "keyframes" / "768_384"
+
+    # 720x384 is what Gemma makes of 640x360, but it resizes 720x384 again.
+    resized = make_context(tmp_path, sized_models(tmp_path / "a", (720, 384)))
+    with pytest.raises(ConfigError, match=r"resized again to 768x384 .* 768x384 \(128 tokens\)"):
+        resized.keyframe_size("sized")
+    # Without max_soft_tokens the size is taken as given.
+    plain = make_context(tmp_path, {"m": {"backend": "vllm", "path": "/models/m",
+                                          "keyframe_size": [720, 384]}})
+    assert plain.keyframe_size("m") == (720, 384)
+    both = make_context(tmp_path, {"m": {"backend": "vllm", "path": "/models/m",
+                                         "keyframe_size": [640, 352],
+                                         "keyframe_crop": [640, 352]}})
+    with pytest.raises(ConfigError, match="both keyframe_crop and keyframe_size"):
+        both.model_keyframes_dir("m")
+    with pytest.raises(ConfigError, match="positive integers"):
+        make_context(tmp_path, {"m": {"backend": "vllm", "path": "/m",
+                                      "keyframe_size": [768]}}).keyframe_size("m")
+
+
+def test_resize_keyframes_step(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(steps, "log_step_start", lambda *args, **kwargs: None)
+    context = make_context(tmp_path, sized_models(tmp_path))
+    prepare_video(context)
+    target = context.sized_keyframes_dir((768, 384)) / CONTENT_ID
+
+    # Larger than the source is fine: resize-keyframes scales, it does not cut.
+    assert steps.resize(context, width=768, height=384) == {"failure_count": 0}
+    assert "[RESIZE] videos=1 keyframes=2 new_frames=2" in capsys.readouterr().out
+    assert verified_image_size(target / "0000.png") == (768, 384)
+    with Image.open(target / "0000.png") as image:
+        # Rows are stretched, not cut: the first and last rows keep their grey levels.
+        assert image.getpixel((0, 0)) <= 1 and image.getpixel((767, 383)) >= 358 % 256 - 1
+    steps.resize(context, width=768, height=384)
+    assert "new_frames=0" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="size of the source"):
+        steps.resize(context, width=640, height=360)
+    with pytest.raises(ValueError, match="no keyframes to resize"):
+        steps.resize(context, source="800_600", width=768, height=384)
+    with pytest.raises(ValueError, match="resize-keyframes requires --width and --height"):
+        steps.resize(context, width=768)
+    assert cli.main(["resize-keyframes", "--width", "0"]) == 1
+
+
+def test_resized_frames_reach_extraction_and_dataset(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(steps, "log_step_start", lambda *args, **kwargs: None)
+    context = make_context(tmp_path, sized_models(tmp_path), run_id="R")
+    prepare_video(context)
+    with pytest.raises(RuntimeError, match="resize-keyframes --width 768 --height 384"):
+        visual_rows(context, model="sized")
+    assert "without resized keyframes" in capsys.readouterr().out
+    steps.resize(context, width=768, height=384)
+    resized = context.sized_keyframes_dir((768, 384)) / CONTENT_ID
+    assert [row["frames_dir"] for row in visual_rows(context, model="sized")] == [str(resized)]
+
+    settings = prompt_provenance(context, PROMPTS / PROMPT, "sized")["settings"]
+    assert settings["visual_evidence"]["keyframe_size"] == [768, 384]
+    assert "keyframe_crop" not in settings["visual_evidence"]
+
+    schema = PROMPTS / PROMPT
+    graph = parse_or_repair_graph(prompt_examples(PROMPT)[0]).graph
+    teacher = context.scene_dir("gemini")
+    teacher.mkdir(parents=True)
+    (teacher / "generation_identity.json").write_text(json.dumps(
+        {"identity": {"prompt_hash": file_fingerprint(schema), "prompt_path": str(schema)}}
+    ), encoding="utf-8")
+    (teacher / f"{CONTENT_ID}.jsonl").write_text(
+        json.dumps({"scene_idx": 0, "scene_graph": graph}) + "\n", encoding="utf-8"
+    )
+    build_dataset(context, teacher="gemini", schema=str(schema), student="sized")
+    output = context.run_root / "sft" / "sized"
+    assert read_jsonl(output / "train.jsonl")[0]["images"][0] == str(resized / "0000.png")
+    stats = read_json(output / "stats.json")
+    assert stats["keyframe_size"] == [768, 384] and "keyframe_crop" not in stats

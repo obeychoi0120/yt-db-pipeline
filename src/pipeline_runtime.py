@@ -1,4 +1,6 @@
 from __future__ import annotations
+import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -126,14 +128,29 @@ class RunContext:
         )
 
     def sized_keyframes_dir(self, size) -> Path:
-        """keyframes/<width>_<height>/: frames of one size, extracted (extract-keyframes) or
-        centre-cut from another size (crop-keyframes)."""
+        """keyframes/<width>_<height>/: frames of one size, extracted (extract-keyframes),
+        centre-cut (crop-keyframes) or resized (resize-keyframes) from another size."""
         return self.preparation_dir / "keyframes" / f"{size[0]}_{size[1]}"
 
+    def model_frames(self, model: str | None) -> tuple[str, tuple[int, int]] | None:
+        """How one generation model's frames differ from the extracted keyframes:
+        ("crop", size) for keyframe_crop, ("resize", size) for keyframe_size, else None."""
+        if model is None:
+            return None
+        crop, size = self.keyframe_crop(model), self.keyframe_size(model)
+        if crop is not None and size is not None:
+            raise ConfigError(
+                f"extraction.models.{model} sets both keyframe_crop and keyframe_size; keep one"
+            )
+        if crop is not None:
+            return "crop", crop
+        return None if size is None else ("resize", size)
+
     def model_keyframes_dir(self, model: str | None) -> Path:
-        """The frames one generation model reads: cut ones when it sets keyframe_crop."""
-        crop = self.keyframe_crop(model) if model is not None else None
-        return self.keyframes_dir if crop is None else self.sized_keyframes_dir(crop)
+        """The frames one generation model reads: cut ones when it sets keyframe_crop,
+        resized ones when it sets keyframe_size."""
+        frames = self.model_frames(model)
+        return self.keyframes_dir if frames is None else self.sized_keyframes_dir(frames[1])
 
     @property
     def source_assets_dir(self) -> Path:
@@ -205,13 +222,12 @@ class RunContext:
             self.root, self.model_settings(model).get("path"), f"extraction.models.{model}.path"
         )
 
-    def keyframe_crop(self, model: str) -> tuple[int, int] | None:
-        """extraction.models.<model>.keyframe_crop as (width, height); None when it is not set."""
+    def _frame_setting(self, model: str, key: str) -> tuple[int, int] | None:
         settings = self.model_settings(model)
-        value = settings.get("keyframe_crop")
+        value = settings.get(key)
         if value is None:
             return None
-        label = f"extraction.models.{model}.keyframe_crop"
+        label = f"extraction.models.{model}.{key}"
         if settings.get("backend") == "gemini":
             raise ConfigError(f"{label} applies only to backend: vllm models")
         if (
@@ -219,6 +235,40 @@ class RunContext:
             or any(type(side) is not int or side <= 0 for side in value)
         ):
             raise ConfigError(f"{label} must be [width, height] in positive integers")
+        return value[0], value[1]
+
+    def keyframe_size(self, model: str) -> tuple[int, int] | None:
+        """extraction.models.<model>.keyframe_size as (width, height); None when it is not set.
+
+        The model reads keyframes resized to this size by resize-keyframes. A model with
+        mm_processor_kwargs.max_soft_tokens (Gemma) resizes every image again to fill that
+        budget, so the size must be one that resize leaves as it is.
+        """
+        size = self._frame_setting(model, "keyframe_size")
+        if size is None:
+            return None
+        settings = self.model_settings(model)
+        budget = (settings.get("mm_processor_kwargs") or {}).get("max_soft_tokens")
+        config_path = self.model_path(model) / "config.json" if budget is not None else None
+        if config_path is not None and config_path.is_file():
+            vision = json.loads(config_path.read_text(encoding="utf-8")).get("vision_config") or {}
+            patch, kernel = vision.get("patch_size"), vision.get("pooling_kernel_size")
+            if patch and kernel:
+                kept = soft_token_size(size, budget, patch, kernel)
+                if kept != size:
+                    raise ConfigError(
+                        f"extraction.models.{model}.keyframe_size {list(size)} is resized again "
+                        f"to {kept[0]}x{kept[1]} by max_soft_tokens {budget}; use a size it keeps, "
+                        f"such as {kept_sizes(size, budget, patch, kernel)}"
+                    )
+        return size
+
+    def keyframe_crop(self, model: str) -> tuple[int, int] | None:
+        """extraction.models.<model>.keyframe_crop as (width, height); None when it is not set."""
+        value = self._frame_setting(model, "keyframe_crop")
+        if value is None:
+            return None
+        label = f"extraction.models.{model}.keyframe_crop"
         width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
         if value[0] > width or value[1] > height:
             raise ConfigError(
@@ -246,6 +296,31 @@ class RunContext:
             )
         return value
 
+
+
+def soft_token_size(size, budget: int, patch: int, kernel: int) -> tuple[int, int]:
+    """The size Gemma's image processor (and vLLM's token count) resizes an image to:
+    its area scaled to the max_soft_tokens budget, each side then floored to patch * kernel."""
+    width, height = size
+    unit = patch * kernel
+    scale = math.sqrt(budget * kernel**2 / ((width / patch) * (height / patch)))
+    return (max(unit, math.floor(width * scale / unit) * unit),
+            max(unit, math.floor(height * scale / unit) * unit))
+
+
+def kept_sizes(size, budget: int, patch: int, kernel: int, count: int = 3) -> str:
+    """Sizes the resize keeps as they are, nearest in aspect ratio to ``size``."""
+    unit = patch * kernel
+    kept = [
+        (w * unit, h * unit) for w in range(1, budget + 1) for h in range(1, budget // w + 1)
+        if soft_token_size((w * unit, h * unit), budget, patch, kernel) == (w * unit, h * unit)
+        and soft_token_size((w * unit, h * unit), budget, patch, kernel) == (w * unit, h * unit)
+    ]
+    ratio = size[0] / size[1]
+    kept.sort(key=lambda s: (abs(math.log(s[0] / s[1] / ratio)), -s[0] * s[1]))
+    return ", ".join(
+        f"{w}x{h} ({(w // unit) * (h // unit)} tokens)" for w, h in kept[:count]
+    )
 
 def scene_arm(model: str) -> str:
     """Directory name of one model's scene graphs."""

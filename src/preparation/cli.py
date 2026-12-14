@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--force", action="store_true",
         help="make-split: reassign every video. extract-keyframes: extract again. "
-        "crop-keyframes: cut again.",
+        "crop-keyframes: cut again. resize-keyframes: resize again.",
     )
     parser.add_argument(
         "--fhd", action="store_true",
@@ -38,17 +38,19 @@ def main(argv: list[str] | None = None) -> int:
         help="extract-keyframes: keyframe width in pixels instead of "
         "extraction.visual_evidence.image_resolution; frames go to "
         "keyframes/<width>_<height>/. crop-keyframes (with --height): the size the "
-        "keyframes are centre-cut to, for a model that sets keyframe_crop; frames go "
-        "to keyframes/<width>_<height>/ too.",
+        "keyframes are centre-cut to, for a model that sets keyframe_crop. "
+        "resize-keyframes (with --height): the size the keyframes are resized to, for a "
+        "model that sets keyframe_size. Both write keyframes/<width>_<height>/ too.",
     )
     parser.add_argument(
         "--from", dest="source", metavar="WIDTH_HEIGHT",
-        help="crop-keyframes: the keyframes to cut, as their folder name (640_360); default: "
-        "extraction.visual_evidence.image_resolution.",
+        help="crop-keyframes, resize-keyframes: the keyframes to start from, as their folder "
+        "name (640_360); default: extraction.visual_evidence.image_resolution.",
     )
     parser.add_argument(
         "--height", type=int,
-        help="extract-keyframes: keyframe height in pixels. crop-keyframes: the cut height.",
+        help="extract-keyframes: keyframe height in pixels. crop-keyframes: the cut height. "
+        "resize-keyframes: the resized height.",
     )
     args = parser.parse_args(argv)
     try:

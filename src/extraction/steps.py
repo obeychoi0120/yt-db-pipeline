@@ -78,10 +78,11 @@ def prompt_provenance(
     settings["visual_evidence"] = {
         **extraction["visual_evidence"], "keyframe_position": KEYFRAME_POSITION,
     }
-    crop = context.keyframe_crop(model)
-    if crop is not None:
+    frames = context.model_frames(model)
+    if frames is not None:
         # Recorded only when set, so the identity of every other model stays as it was.
-        settings["visual_evidence"]["keyframe_crop"] = list(crop)
+        key = "keyframe_crop" if frames[0] == "crop" else "keyframe_size"
+        settings["visual_evidence"][key] = list(frames[1])
     settings["response_parser"] = GRAPH_PARSER_VERSION
     return {
         "scene_arm": scene_arm(model),

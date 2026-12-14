@@ -108,12 +108,32 @@ def crop_keyframes(context, content_ids, size, *, source=None, force=False, work
     The cut frames are what a model with keyframe_crop reads, in extraction and in LoRA
     training alike. A frame already there at the right size is kept unless ``force``.
     """
+    return _derive_keyframes(context, content_ids, size, source=source, force=force,
+                             workers=workers, make=centre_cut, step="crop")
+
+
+def resize_keyframes(context, content_ids, size, *, source=None, force=False, workers=4) -> dict:
+    """Resize the keyframes of each video to ``size`` (width, height) with bicubic
+    resampling, the filter of Gemma's image processor; the aspect ratio follows ``size``.
+
+    The resized frames are what a model with keyframe_size reads, in extraction and in LoRA
+    training alike. A frame already there at the right size is kept unless ``force``.
+    """
+    return _derive_keyframes(
+        context, content_ids, size, source=source, force=force, workers=workers,
+        make=lambda image, target: image.resize(target, Image.Resampling.BICUBIC), step="resize",
+    )
+
+
+def _derive_keyframes(context, content_ids, size, *, source, force, workers, make, step) -> dict:
+    """Write keyframes/<size>/ from the frames of ``source`` with ``make(image, size)``."""
+    label = step.upper()
     settings = context.config["extraction"]["visual_evidence"]
     name = timestamp_filename(settings["scene_duration"], settings["num_keyframes"])
     source_root = context.keyframes_dir if source is None else context.sized_keyframes_dir(source)
     target_root = context.sized_keyframes_dir(size)
 
-    def crop(content_id):
+    def derive(content_id):
         timestamp = context.source_assets_dir / content_id / name
         if not timestamp.is_file():
             return content_id, "missing_keyframes", None
@@ -127,7 +147,7 @@ def crop_keyframes(context, content_ids, size, *, source=None, force=False, work
                 if not force and verified_image_size(destination) == size:
                     continue
                 with Image.open(source_root / content_id / f"{stem}.png") as image:
-                    cut = centre_cut(image, size)
+                    cut = make(image, size)
                 # Publish a frame only when it is complete.
                 partial = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
                 cut.save(partial, format="PNG")
@@ -139,16 +159,16 @@ def crop_keyframes(context, content_ids, size, *, source=None, force=False, work
 
     totals = {"videos": 0, "keyframes": 0, "new_frames": 0, "missing_keyframes": 0}
     failures = []
-    bar = tqdm(total=len(content_ids), desc="crop", unit="video", dynamic_ncols=True, smoothing=0)
+    bar = tqdm(total=len(content_ids), desc=step, unit="video", dynamic_ncols=True, smoothing=0)
     with bar, ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(crop, content_id) for content_id in content_ids]
+        futures = [pool.submit(derive, content_id) for content_id in content_ids]
         for future in as_completed(futures):
             content_id, error, counts = future.result()
             if error == "missing_keyframes":
                 totals["missing_keyframes"] += 1
             elif error is not None:
                 failures.append({"content_id": content_id, "error": error})
-                tqdm.write(f"[CROP] {content_id}: FAILED: {error}")
+                tqdm.write(f"[{label}] {content_id}: FAILED: {error}")
             else:
                 totals["videos"] += 1
                 for key in ("keyframes", "new_frames"):
@@ -158,7 +178,7 @@ def crop_keyframes(context, content_ids, size, *, source=None, force=False, work
                             refresh=False)
             bar.update(1)
     failures.sort(key=lambda row: row["content_id"])
-    failure_path = context.preparation_dir / "crop_keyframe_failures.jsonl"
+    failure_path = context.preparation_dir / f"{step}_keyframe_failures.jsonl"
     if failures:
         write_jsonl(failure_path, failures)
     else:
