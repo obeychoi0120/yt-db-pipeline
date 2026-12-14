@@ -131,6 +131,14 @@ def build_dataset(context, *, teacher, schema, student=None, min_scene_score=Non
         raise RuntimeError(f"videos in both train and val: {sorted(shared)[:5]}")
     atomic_write_json(output_dir / "stats.json", stats, durable=True)
     print(f"[SFT] {stats['splits']} -> {output_dir}", flush=True)
-    if not stats["splits"]["train"]["kept"]:
+    train = stats["splits"]["train"]
+    if not train["kept"]:
+        if train["not_scored"]:
+            raise RuntimeError(
+                f"no training records: {train['not_scored']} of {train['scenes']} train scenes "
+                f"have no {teacher} score, which min_scene_score {threshold} needs; run "
+                f"python -m scoring judge-precision --run-id {context.run_id} --target {teacher} "
+                "first, or build without a min_scene_score"
+            )
         raise RuntimeError("no training records; check the teacher extraction and the split")
     return {"failure_count": 0}
