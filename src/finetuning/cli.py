@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-scene-score", type=float,
                         help="build-dataset: drop teacher scenes scored below this.")
     parser.add_argument("--allow-prompt-mismatch", action="store_true")
-    parser.add_argument("--model", default="gemma4_e2b", help="model-view: the student model.")
+    parser.add_argument("--model", help="model-view: the Gemma student, such as gemma4_e2b.")
     parser.add_argument("--training-dir", help="merge: the ms-swift output directory.")
     parser.add_argument("--output", help="model-view / merge: the directory to create.")
     args = parser.parse_args(argv)
@@ -36,8 +36,10 @@ def main(argv: list[str] | None = None) -> int:
                           student=args.student, min_scene_score=args.min_scene_score,
                           allow_prompt_mismatch=args.allow_prompt_mismatch)
         elif args.step == "model-view":
-            if not args.output:
-                raise ValueError("model-view requires --output")
+            if not (args.model and args.output):
+                raise ValueError(
+                    "model-view requires --model and --output; it is for a Gemma student only"
+                )
             from finetuning.model_view import build_model_view
 
             build_model_view(context, model=args.model, output=args.output)

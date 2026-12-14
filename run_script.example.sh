@@ -46,7 +46,7 @@ python -m scoring report --run-id $RUN_ID --targets gemini gemma4_e2b --split va
 
 # 5-1. LoRA 데이터: train·val의 교사 장면 중 점수 0.7 미만은 제외
 python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --min-scene-score 0.7
-python -m finetuning model-view --output artifacts/runs/$RUN_ID/models/gemma4_e2b_view
+python -m finetuning model-view --model gemma4_e2b --output artifacts/runs/$RUN_ID/models/gemma4_e2b_view
 
 # 5-2. LoRA 학습과 병합: ms-swift가 있는 FT_ENV에서 실행
 #   GPU는 CUDA_VISIBLE_DEVICES 또는 train_lora.sh의 --gpus 0,1로 정합니다(vllm-sr이 쓰는 GPU는 빼기).
@@ -92,7 +92,7 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 # VP2_LORA_DIR=artifacts/runs/$RUN_ID/lora_visionpsy2
 # bash src/finetuning/train_lora.sh --model $VP2_MODEL --model-type qwen3_5 --template qwen3_5 \
 #     --train-data $VP2_DATA/train.jsonl --val-data $VP2_DATA/val.jsonl --output-dir $VP2_LORA_DIR \
-#     --epochs 3 -- --max_length 3072
+#     --epochs 3 --max-length 3072
 # python -m finetuning merge --training-dir $VP2_LORA_DIR --output artifacts/models/visionpsy2_lora
 # conda activate $MAIN_ENV
 #

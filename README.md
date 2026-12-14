@@ -113,7 +113,7 @@ python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student v
 conda activate gemma_ft
 bash src/finetuning/train_lora.sh --model /path/to/VisionPsy2-850M --model-type qwen3_5 --template qwen3_5 \
     --train-data artifacts/runs/$RUN_ID/sft_visionpsy2/train.jsonl --val-data artifacts/runs/$RUN_ID/sft_visionpsy2/val.jsonl \
-    --output-dir artifacts/runs/$RUN_ID/lora_visionpsy2 --epochs 3 -- --max_length 3072
+    --output-dir artifacts/runs/$RUN_ID/lora_visionpsy2 --epochs 3 --max-length 3072
 python -m finetuning merge --training-dir artifacts/runs/$RUN_ID/lora_visionpsy2 --output /path/to/visionpsy2_lora
 conda activate vc_cloud
 ```

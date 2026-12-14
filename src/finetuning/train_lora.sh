@@ -13,9 +13,12 @@
 # VisionPsy2 (Qwen3.5 family): --model is the checkpoint itself; the image tokens follow the
 # image size, so the dataset must come from `build-dataset --student <model>` (frames already
 # cut to keyframe_crop). Pass the model type, the template and the device's context length:
-#   --model-type qwen3_5 --template qwen3_5 -- --max_length 3072
-# ms-swift drops a sample longer than --max_length. The qwen3_5 template writes the empty
+#   --model-type qwen3_5 --template qwen3_5 --max-length 3072
+# ms-swift drops a sample longer than --max-length. The qwen3_5 template writes the empty
 # think block the checkpoint's chat template pre-fills, so training matches extraction.
+#
+# The script stops before training when --model-type is not the checkpoint's own model_type
+# (config.json), or when the training images are not a size the checkpoint reads as they are.
 #
 # GPUs: --gpus 0,1 (default: CUDA_VISIBLE_DEVICES, else every GPU). With several GPUs each
 # gets its own process (DDP, NPROC_PER_NODE). One process seeing several GPUs would split the
@@ -24,7 +27,8 @@
 #
 # Optional: --model-type (gemma4), --template (gemma4_nothinking, the ms-swift default for
 # E2B; a local directory name cannot select it), --lora-rank (16), --lora-alpha (32),
-# --target-modules (all-linear), --learning-rate (1e-4), --max-retries (3).
+# --target-modules (all-linear), --learning-rate (1e-4), --max-retries (3),
+# --max-length (tokens per sample; none by default).
 # all-linear with the vision tower and aligner frozen adapts the language model's linear
 # layers only. Plain names such as "q_proj v_proj" also match Gemma 4 vision/audio layers
 # (Gemma4ClippableLinear), which PEFT cannot wrap.
@@ -43,6 +47,7 @@ LORA_ALPHA=32
 TARGET_MODULES="all-linear"
 LEARNING_RATE=1e-4
 MAX_RETRIES=3
+MAX_LENGTH=""
 GPUS="${CUDA_VISIBLE_DEVICES:-}"
 PER_DEVICE_BATCH=2
 GLOBAL_BATCH=16
@@ -62,6 +67,7 @@ while [ $# -gt 0 ]; do
         --target-modules) TARGET_MODULES="$2"; shift 2 ;;
         --learning-rate) LEARNING_RATE="$2"; shift 2 ;;
         --max-retries) MAX_RETRIES="$2"; shift 2 ;;
+        --max-length) MAX_LENGTH="$2"; shift 2 ;;
         --gpus) GPUS="$2"; shift 2 ;;
         --) shift; EXTRA_ARGS=("$@"); break ;;
         *) echo "[ERROR] unknown argument: $1"; exit 1 ;;
@@ -81,6 +87,51 @@ done
 # The pip package named "swift" is OpenStack Swift, not ms-swift: never auto-install it.
 command -v swift >/dev/null 2>&1 || { echo "[ERROR] 'swift' (ms-swift) not found; activate its env"; exit 1; }
 read -r -a TARGET_MODULE_LIST <<< "$TARGET_MODULES"
+LENGTH_ARGS=()
+[ -n "$MAX_LENGTH" ] && LENGTH_ARGS=(--max_length "$MAX_LENGTH")
+
+# The checkpoint decides what is trained, whatever its directory is called: stop when it is
+# not the model the arguments name, or when its processor would resize the training images.
+python - "$MODEL_PATH" "$MODEL_TYPE" "$TRAIN_DATA" <<'PY' || exit 1
+import json, sys
+from pathlib import Path
+
+model_path, model_type, train_data = sys.argv[1:]
+config_path = Path(model_path) / "config.json"
+if not config_path.is_file():
+    sys.exit(f"[ERROR] no config.json in the model directory: {model_path}")
+config = json.loads(config_path.read_text(encoding="utf-8"))
+actual = config.get("model_type")
+resolved = Path(model_path).resolve()
+weights = sorted(Path(model_path).glob("*.safetensors"))
+if weights:
+    resolved = weights[0].resolve().parent
+if actual != model_type:
+    sys.exit(
+        f"[ERROR] --model-type is {model_type} but the checkpoint is {actual}: {resolved}\n"
+        f"        Pass --model-type {actual} with its template, or the checkpoint you meant. "
+        "A directory made by `python -m finetuning model-view` is the Gemma checkpoint "
+        "whatever its name."
+    )
+vision = config.get("vision_config") or {}
+unit = (vision.get("patch_size") or 0) * (vision.get("spatial_merge_size") or 0)
+if unit:
+    with open(train_data, encoding="utf-8") as handle:
+        images = json.loads(handle.readline()).get("images") or []
+    if images:
+        from PIL import Image
+
+        with Image.open(images[0]) as image:
+            width, height = image.size
+        if width % unit or height % unit:
+            sys.exit(
+                f"[ERROR] the training images are {width}x{height}, which a {actual} checkpoint "
+                f"resizes to a multiple of {unit}: {images[0]}\n"
+                "        Build the dataset with `python -m finetuning build-dataset --student "
+                "<model>` so that it holds the frames cut for this model (keyframe_crop)."
+            )
+print(f"checkpoint={resolved} model_type={actual}")
+PY
 
 [ -n "$GPUS" ] || GPUS=$(nvidia-smi --query-gpu=index --format=csv,noheader | paste -sd, -)
 GPU_COUNT=$(echo "$GPUS" | tr ',' '\n' | grep -c .)
@@ -126,6 +177,7 @@ run_sft() {
         --output_dir "$OUTPUT_DIR" \
         --torch_dtype bfloat16 \
         --seed 42 \
+        "${LENGTH_ARGS[@]}" \
         "${resume_args[@]}" \
         "${EXTRA_ARGS[@]}"
 }
