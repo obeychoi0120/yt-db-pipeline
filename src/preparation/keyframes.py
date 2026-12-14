@@ -100,15 +100,18 @@ def extract_keyframes(context, content_ids, *, force=False, workers=4) -> dict:
     return {**totals, "failed": len(failures)}
 
 
-def crop_keyframes(context, content_ids, size, *, force=False, workers=4) -> dict:
-    """Centre-cut the prepared keyframes of each video to ``size`` (width, height).
+def crop_keyframes(context, content_ids, size, *, source=None, force=False, workers=4) -> dict:
+    """Centre-cut the keyframes of each video to ``size`` (width, height).
+
+    ``source`` is the size of the frames to cut; default: the extracted keyframes.
 
     The cut frames are what a model with keyframe_crop reads, in extraction and in LoRA
     training alike. A frame already there at the right size is kept unless ``force``.
     """
     settings = context.config["extraction"]["visual_evidence"]
     name = timestamp_filename(settings["scene_duration"], settings["num_keyframes"])
-    source_root, target_root = context.keyframes_dir, context.cropped_keyframes_dir(size)
+    source_root = context.keyframes_dir if source is None else context.sized_keyframes_dir(source)
+    target_root = context.sized_keyframes_dir(size)
 
     def crop(content_id):
         timestamp = context.source_assets_dir / content_id / name

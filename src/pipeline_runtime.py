@@ -120,21 +120,20 @@ class RunContext:
 
     @property
     def keyframes_dir(self) -> Path:
-        width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
-        return self.preparation_dir / "resized_keyframes" / f"{width}_{height}"
-
-    def cropped_keyframes_dir(self, size: tuple[int, int]) -> Path:
-        """Keyframes centre-cut to ``size`` by crop-keyframes; named after both sizes."""
-        width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
-        return (
-            self.preparation_dir / "cropped_keyframes"
-            / f"{size[0]}_{size[1]}_from_{width}_{height}"
+        """The extracted keyframes, at extraction.visual_evidence.image_resolution."""
+        return self.sized_keyframes_dir(
+            self.config["extraction"]["visual_evidence"]["image_resolution"]
         )
+
+    def sized_keyframes_dir(self, size) -> Path:
+        """keyframes/<width>_<height>/: frames of one size, extracted (extract-keyframes) or
+        centre-cut from another size (crop-keyframes)."""
+        return self.preparation_dir / "keyframes" / f"{size[0]}_{size[1]}"
 
     def model_keyframes_dir(self, model: str | None) -> Path:
         """The frames one generation model reads: cut ones when it sets keyframe_crop."""
         crop = self.keyframe_crop(model) if model is not None else None
-        return self.keyframes_dir if crop is None else self.cropped_keyframes_dir(crop)
+        return self.keyframes_dir if crop is None else self.sized_keyframes_dir(crop)
 
     @property
     def source_assets_dir(self) -> Path:

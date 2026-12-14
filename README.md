@@ -66,7 +66,7 @@ JUDGE="--d3-server http://localhost:8899"   # GPU마다 d3를 올리려면 JUDGE
 # 1. Preparation (Run과 무관하게 한 번)
 python -m preparation make-split            # 목록을 읽어 manifest.csv와 splits.csv를 씀 (--csv-file로 다른 목록)
 python -m preparation download-videos       # --fhd: 1080p를 videos_1080p/에 따로 받음 (1080p가 없는 영상은 건너뜀), --limit-per-genre N: 장르마다 N개까지만
-python -m preparation extract-keyframes     # --width W --height H: 설정의 image_resolution 대신 이 크기로 추출 (resized_keyframes/<W>_<H>/)
+python -m preparation extract-keyframes     # --width W --height H: 설정의 image_resolution 대신 이 크기로 추출 (keyframes/<W>_<H>/)
 
 # 2. Extraction: 교사는 전체, 학생은 val (프롬프트 개선용)
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model gemini
@@ -107,7 +107,7 @@ VisionPsy2-850M을 학생으로 쓸 때는 `gemma4_e2b` 줄 대신 아래 줄을
 
 ```bash
 PROMPT=prompts/scene_graph_v10.md           # 기기 Context Length 3,072에 들어가는 프롬프트
-python -m preparation crop-keyframes --width 640 --height 352    # extract-keyframes 뒤에 한 번
+python -m preparation crop-keyframes --from 640_360 --width 640 --height 352    # extract-keyframes 뒤에 한 번
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model visionpsy2 --split val
 
 python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student visionpsy2 --min-scene-score 0.7
@@ -123,7 +123,7 @@ North-Micro-Vision-Instruct를 학생으로 쓸 때는 같은 640×352 프레임
 
 ```bash
 PROMPT=prompts/scene_graph_v10.md
-python -m preparation crop-keyframes --width 640 --height 352    # VisionPsy2용으로 이미 했으면 생략
+python -m preparation crop-keyframes --from 640_360 --width 640 --height 352    # VisionPsy2용으로 이미 했으면 생략
 python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model northmicro --split val
 
 python -m finetuning build-dataset --run-id $RUN_ID --schema $PROMPT --student northmicro --min-scene-score 0.7
@@ -141,8 +141,8 @@ conda activate vc_cloud
 - `extract-segment-gt`는 같은 방식으로 세그먼트 표의 Segment Name 가운데 하나를 고릅니다. 표의 세그먼트 전부(31개)와 `none`을 한 질문의 선택지로 내므로 장면당 1회 호출합니다. 일반 장르와 더 구체적인 장르가 모두 맞으면(`Sports`와 `Baseball`, `Drama`와 `Crime Drama`) 구체적인 쪽을, 맞는 장르가 없으면 `none`을 고르게 합니다. 선택지 문구는 Segment Name이고, Audience Definition의 "who watch X contents"가 이름과 다르면 `Action (action or adventure)`처럼 X를 붙입니다. 표나 `model_id`가 바뀌면 기존 라벨을 지우고 다시 만듭니다.
 - `classify-umd-categories`(선택)는 영상의 키프레임 전체에서 처음과 끝을 포함해 균등 간격으로 최대 `max_frames`장(기본 50)을 골라, 한 요청에 Gemini Decisions API로 보냅니다. 50장이면 4분 10초까지는 5초 간격 그대로이고, 그보다 긴 영상은 간격이 넓어집니다. 질문은 하나이고, 선택지는 분류표의 소분류 232개 전부와 `none`입니다. 이름의 대분류(`Sports_001`의 `Sports`)는 모델에 주지 않으며, 선택지 문구는 `Law (Action and Thriller)`처럼 소속 대분류를 괄호로 붙입니다. 키프레임은 디스크의 PNG를 그대로 보냅니다. 분류표, `model_id`, `max_frames`가 바뀌면 기존 라벨을 지우고 다시 만듭니다. 키프레임이 없는 영상은 건너뛰고, 실패한 영상만 다음 실행에서 다시 묻습니다. 다른 단계는 이 결과를 쓰지 않습니다.
 - 키프레임은 30초 창을 6등분한 각 구간의 시작(0, 5, 10, …, 25초)에서 뽑습니다. 영상 끝에서 잘린 마지막 창도 같은 간격입니다(65초 영상이면 마지막 창은 60초 한 장). 예전에는 구간 가운데(2.5, 7.5, …초)였습니다. 타임스탬프 JSON이 달라지므로 다음 `extract-keyframes`에서 모든 영상이 자동으로 다시 추출되고, 예전 PNG(`0002_5.png` 등)는 지워지지 않고 남습니다. 어느 단계도 그 파일을 읽지 않으니 필요 없으면 직접 지우세요. 예전 키프레임으로 만든 그래프·점수·라벨이 있는 Run은 새 키프레임과 섞이지 않도록 새 `RUN_ID`로 추출부터 다시 돌립니다.
-- `extract-keyframes --width W --height H`는 `extraction.visual_evidence.image_resolution` 대신 그 크기로 뽑아 `resized_keyframes/<W>_<H>/`에 둡니다. 하나만 주면 나머지는 설정값입니다. 비율이 다르면 잘라내지 않고 검은 여백을 넣으며, 원본은 `videos/`의 영상입니다(`videos_1080p/`는 쓰지 않음). 이후 단계는 설정의 `image_resolution` 폴더를 읽으므로, 그 키프레임으로 추출·채점하려면 설정도 같은 값으로 바꿉니다.
-- `crop-keyframes --width W --height H`는 이미 뽑아 둔 `image_resolution` 키프레임의 가운데를 그 크기로 잘라 `cropped_keyframes/<W>_<H>_from_<키프레임 크기>/`에 둡니다(640×360 → 640×352면 위아래 4픽셀씩). 크기를 바꾸지 않고 자르기만 하며, 영상을 다시 디코딩하지 않습니다. `keyframe_crop`이 같은 값인 모델만 이 프레임을 읽습니다. 이미 있는 프레임은 건너뛰고 `--force`로 다시 자릅니다.
+- `extract-keyframes --width W --height H`는 `extraction.visual_evidence.image_resolution` 대신 그 크기로 뽑아 `keyframes/<W>_<H>/`에 둡니다. 하나만 주면 나머지는 설정값입니다. 비율이 다르면 잘라내지 않고 검은 여백을 넣으며, 원본은 `videos/`의 영상입니다(`videos_1080p/`는 쓰지 않음). 이후 단계는 설정의 `image_resolution` 폴더를 읽으므로, 그 키프레임으로 추출·채점하려면 설정도 같은 값으로 바꿉니다.
+- `crop-keyframes --from <W0>_<H0> --width W --height H`는 `keyframes/<W0>_<H0>/` 키프레임의 가운데를 그 크기로 잘라 `keyframes/<W>_<H>/`에 둡니다. `--from`을 빼면 `image_resolution` 키프레임을 자릅니다. 뽑은 프레임과 자른 프레임이 같은 `keyframes/` 아래에 크기 이름으로만 구분되므로, 같은 크기를 `extract-keyframes`(여백 추가)와 `crop-keyframes`(잘라내기) 양쪽으로 만들지 마세요(640×360 → 640×352면 위아래 4픽셀씩). 크기를 바꾸지 않고 자르기만 하며, 영상을 다시 디코딩하지 않습니다. `keyframe_crop`이 같은 값인 모델만 이 프레임을 읽습니다. 이미 있는 프레임은 건너뛰고 `--force`로 다시 자릅니다.
 - VisionPsy2는 이미지 크기가 토큰 수를 정하므로(32×32픽셀당 1토큰) `model-view`가 필요 없습니다. `build-dataset --student visionpsy2`가 잘라 낸 프레임 경로로 `sft/visionpsy2/`를 만들고, 학습은 원본 체크포인트에 `--model-type qwen3_5 --template qwen3_5`로 돌립니다. `-- --max_length 3072`를 주면 ms-swift가 기기 Context Length를 넘는 샘플을 제외합니다. `--student` 없이 돌린 `build-dataset`은 지금처럼 `sft/`에 `image_resolution` 키프레임 경로로 씁니다.
 - North-Micro-Vision(`cohere_compass`)도 이미지 토큰 규칙이 같아 VisionPsy2와 같은 프레임을 읽고 `model-view`가 필요 없습니다. `train_lora.sh --trainer peft`는 [train_lora_peft.py](src/finetuning/train_lora_peft.py)를 돌립니다. 체크포인트의 chat template을 그대로 써서 추출과 같은 프롬프트로 학습하고, 정답과 턴 종료 토큰에만 손실을 겁니다. LoRA는 언어 모델의 선형층에만 붙고 비전 인코더는 고정입니다. 하이퍼파라미터 기본값과 체크포인트 폴더 구조는 ms-swift 경로와 같아서 `merge`는 같은 명령입니다(체크포인트에 `args.json`이 있으면 `swift export`, 없으면 PEFT로 병합하고 토크나이저·프로세서 파일은 원본에서 그대로 복사). L4 24GB에서 batch 2에 약 11GB를 씁니다.
 - LoRA 데이터는 `sft/<학생>/`, 학습 출력은 `lora/<학생>/`에 둡니다(예: `sft/northmicro/`, `lora/northmicro/`). 예전의 `sft_<학생>/`은 더 읽지 않으니 `sft/<학생>/`으로 옮기세요.
@@ -163,8 +163,8 @@ conda activate vc_cloud
 <data_root>/videos/<content_id>.mp4, metadata/<content_id>.json
 <data_root>/videos_1080p/<content_id>.mp4, metadata_1080p/<content_id>.json   # download-videos --fhd
 artifacts/preparation/manifest.csv, splits.csv
-artifacts/preparation/resized_keyframes/640_360/<content_id>/<SSSS>.png   # 초 4자리, 소수가 있으면 <SSSS>_<십분의 일초>.png
-artifacts/preparation/cropped_keyframes/640_352_from_640_360/<content_id>/<SSSS>.png   # crop-keyframes
+artifacts/preparation/keyframes/640_360/<content_id>/<SSSS>.png   # 초 4자리, 소수가 있으면 <SSSS>_<십분의 일초>.png
+artifacts/preparation/keyframes/640_352/<content_id>/<SSSS>.png   # crop-keyframes --from 640_360 --width 640 --height 352
 artifacts/preparation/source_assets/<content_id>/timestamp_fixed_30s.json
 artifacts/runs/<RUN_ID>/extraction/graph_<모델>/<content_id>.jsonl
 artifacts/runs/<RUN_ID>/extraction/scene_iab_taxonomy/<content_id>.jsonl

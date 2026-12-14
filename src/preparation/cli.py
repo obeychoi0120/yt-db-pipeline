@@ -37,9 +37,14 @@ def main(argv: list[str] | None = None) -> int:
         "--width", type=int,
         help="extract-keyframes: keyframe width in pixels instead of "
         "extraction.visual_evidence.image_resolution; frames go to "
-        "resized_keyframes/<width>_<height>/. crop-keyframes (with --height): the size the "
-        "extracted keyframes are centre-cut to, for a model that sets keyframe_crop; frames go "
-        "to cropped_keyframes/<width>_<height>_from_<keyframe size>/.",
+        "keyframes/<width>_<height>/. crop-keyframes (with --height): the size the "
+        "keyframes are centre-cut to, for a model that sets keyframe_crop; frames go "
+        "to keyframes/<width>_<height>/ too.",
+    )
+    parser.add_argument(
+        "--from", dest="source", metavar="WIDTH_HEIGHT",
+        help="crop-keyframes: the keyframes to cut, as their folder name (640_360); default: "
+        "extraction.visual_evidence.image_resolution.",
     )
     parser.add_argument(
         "--height", type=int,
@@ -60,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             csv_file=args.csv_file, limit=args.limit,
             content_ids=args.content_ids, force=args.force, fhd=args.fhd,
             limit_per_genre=args.limit_per_genre, width=args.width, height=args.height,
+            source=args.source,
         )
         if result.get("failure_count", 0):
             raise RuntimeError(f"{result['failure_count']} video(s) failed; rerun to retry")

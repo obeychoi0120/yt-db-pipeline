@@ -35,7 +35,7 @@ def prepare_visual_item(
     width, height = image_size
     if width <= 0 or height <= 0:
         raise ValueError("image_size must contain positive width and height")
-    frames_dir = Path(output_root) / "resized_keyframes" / f"{width}_{height}" / content_id
+    frames_dir = Path(output_root) / "keyframes" / f"{width}_{height}" / content_id
     complete = visual_evidence_matches(
         timestamp_path,
         frames_dir,

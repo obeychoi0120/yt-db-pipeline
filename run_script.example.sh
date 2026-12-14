@@ -76,7 +76,7 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 #   들어가는 prompts/scene_graph_v10.md를 씁니다.
 #
 # 1'. 640x360 키프레임의 위아래를 잘라 640x352 프레임을 만듭니다(extract-keyframes 뒤에 한 번).
-# python -m preparation crop-keyframes --width 640 --height 352
+# python -m preparation crop-keyframes --from 640_360 --width 640 --height 352
 #
 # 2'·3'. 학생 추출과 채점 (val)
 # python -m extraction extract-graph-scenes --run-id $RUN_ID --schema $PROMPT --model visionpsy2 --split val

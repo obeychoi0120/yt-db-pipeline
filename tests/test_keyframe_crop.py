@@ -85,9 +85,8 @@ def test_keyframe_crop_setting():
     base = context(MODELS)
     assert base.keyframe_crop("gemma") is None and base.keyframe_crop("vp2") == (640, 352)
     assert base.model_keyframes_dir("gemma") == base.model_keyframes_dir(None) == base.keyframes_dir
-    assert base.model_keyframes_dir("vp2") == (
-        base.preparation_dir / "cropped_keyframes" / "640_352_from_640_360"
-    )
+    assert base.keyframes_dir == base.preparation_dir / "keyframes" / "640_360"
+    assert base.model_keyframes_dir("vp2") == base.preparation_dir / "keyframes" / "640_352"
     for value in ([640], [640, 0], [640, "352"], "640x352"):
         with pytest.raises(ConfigError, match="positive integers"):
             context({"m": {"backend": "vllm", "keyframe_crop": value}}).keyframe_crop("m")
@@ -103,7 +102,7 @@ def test_crop_keyframes_step(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(steps, "log_step_start", lambda *args, **kwargs: None)
     context = make_context(tmp_path)
     prepare_video(context)
-    target = context.cropped_keyframes_dir((640, 352)) / CONTENT_ID
+    target = context.sized_keyframes_dir((640, 352)) / CONTENT_ID
 
     assert steps.crop(context, width=640, height=352) == {"failure_count": 0}
     assert "videos=1 keyframes=2 new_frames=2" in capsys.readouterr().out
@@ -117,6 +116,17 @@ def test_crop_keyframes_step(tmp_path, monkeypatch, capsys):
     assert "new_frames=0" in capsys.readouterr().out
     steps.crop(context, width=640, height=352, force=True)
     assert "new_frames=2" in capsys.readouterr().out
+
+    # --from names the frames to cut: here the 640x352 ones, cut again to 320x352.
+    assert steps.crop(context, source="640_352", width=320, height=352) == {"failure_count": 0}
+    narrow = context.sized_keyframes_dir((320, 352)) / CONTENT_ID
+    assert verified_image_size(narrow / "0000.png") == (320, 352)
+    with Image.open(narrow / "0000.png") as image:
+        assert image.getpixel((0, 0)) == 4
+    for source, message in (("640x352", "<width>_<height>"), ("320_352", "larger than the 320x352"),
+                            ("640_352", "size of the source"), ("800_600", "no keyframes to cut")):
+        with pytest.raises(ValueError, match=message):
+            steps.crop(context, source=source, width=640, height=352)
 
     # A missing source frame fails that video and is reported.
     (context.keyframes_dir / CONTENT_ID / "0005.png").unlink()
@@ -143,7 +153,7 @@ def test_visual_rows_follow_the_model(tmp_path, monkeypatch, capsys):
     assert "without cut keyframes" in capsys.readouterr().out
     steps.crop(context, width=640, height=352)
     assert [row["frames_dir"] for row in visual_rows(context, model="vp2")] == [
-        str(context.cropped_keyframes_dir((640, 352)) / CONTENT_ID)
+        str(context.sized_keyframes_dir((640, 352)) / CONTENT_ID)
     ]
 
 
@@ -197,7 +207,7 @@ def test_build_dataset_uses_the_frames_of_the_student(tmp_path, monkeypatch):
     steps.crop(context, width=640, height=352)
     build_dataset(context, teacher="gemini", schema=str(schema), student="vp2")
     output = context.run_root / "sft" / "vp2"
-    cut = context.cropped_keyframes_dir((640, 352)) / CONTENT_ID
+    cut = context.sized_keyframes_dir((640, 352)) / CONTENT_ID
     record = read_jsonl(output / "train.jsonl")[0]
     assert record["images"] == [str(cut / name) for name in ("0000.png", "0005.png")]
     assert record["messages"][0]["content"].startswith("<image><image>")

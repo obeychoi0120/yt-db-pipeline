@@ -93,24 +93,46 @@ def keyframes(context, *, force=False, limit=None, content_ids=None, width=None,
     return {"failure_count": result["failed"]}
 
 
-def crop(context, *, force=False, limit=None, content_ids=None, width=None, height=None, **_):
-    """Cut the extracted keyframes to the input size of a model that sets keyframe_crop."""
+def parse_size(value: str) -> tuple[int, int]:
+    """A keyframe folder name, <width>_<height>, as (width, height)."""
+    parts = value.split("_")
+    if len(parts) != 2 or not all(part.isdigit() and int(part) > 0 for part in parts):
+        raise ValueError(f"--from must be <width>_<height>, such as 640_360: {value!r}")
+    return int(parts[0]), int(parts[1])
+
+
+def crop(context, *, force=False, limit=None, content_ids=None, width=None, height=None,
+         source=None, **_):
+    """Cut keyframes of one size to the input size of a model that sets keyframe_crop.
+
+    ``source`` (--from) names the frames to cut, as <width>_<height>; default: the extracted
+    keyframes (image_resolution).
+    """
     if width is None or height is None:
         raise ValueError("crop-keyframes requires --width and --height")
     visual = context.config["extraction"]["visual_evidence"]
-    config_width, config_height = visual["image_resolution"]
-    if width > config_width or height > config_height:
-        raise ValueError(
-            f"--width {width} --height {height} is larger than the {config_width}x{config_height} "
-            "keyframes; crop-keyframes only cuts"
-        )
+    source_size = tuple(visual["image_resolution"]) if source is None else parse_size(source)
+    source_dir = context.sized_keyframes_dir(source_size)
     size = (width, height)
+    if width > source_size[0] or height > source_size[1]:
+        raise ValueError(
+            f"--width {width} --height {height} is larger than the "
+            f"{source_size[0]}x{source_size[1]} keyframes; crop-keyframes only cuts"
+        )
+    if size == source_size:
+        raise ValueError(f"--width {width} --height {height} is the size of the source keyframes")
+    if not source_dir.is_dir():
+        raise ValueError(
+            f"no keyframes to cut at {source_dir}; run python -m preparation extract-keyframes "
+            f"--width {source_size[0]} --height {source_size[1]}"
+        )
     workers = _preparation(context).get("keyframe_workers", 4)
-    log_step_start(context, "crop-keyframes", source=context.keyframes_dir,
-                   output=context.cropped_keyframes_dir(size), size=list(size), force=force,
+    log_step_start(context, "crop-keyframes", source=source_dir,
+                   output=context.sized_keyframes_dir(size), size=list(size), force=force,
                    workers=workers)
     selected = content_ids or selected_content_ids(context, limit=limit)
-    result = crop_keyframes(context, selected, size, force=force, workers=workers)
+    result = crop_keyframes(context, selected, size, source=source_size, force=force,
+                            workers=workers)
     print(f"[CROP] videos={result['videos']} keyframes={result['keyframes']} "
           f"new_frames={result['new_frames']} not_extracted={result['missing_keyframes']} "
           f"failed={result['failed']}", flush=True)
