@@ -14,6 +14,8 @@ CONFIG_PATH = Path(os.environ.get("YT_DB_PIPELINE_CONFIG") or "config.yaml")
 GENERATION_BACKENDS = ("vllm", "gemini")
 # Vertex AI connection keys; they live in cloud.vertex_api, shared by every gemini model.
 VERTEX_KEYS = ("project_id", "location")
+# Former keys of a model entry, replaced by image_resolution.
+RENAMED_FRAME_KEYS = ("keyframe_crop", "keyframe_size")
 
 
 class ConfigError(RuntimeError):
@@ -132,25 +134,20 @@ class RunContext:
         centre-cut (crop-keyframes) or resized (resize-keyframes) from another size."""
         return self.preparation_dir / "keyframes" / f"{size[0]}_{size[1]}"
 
-    def model_frames(self, model: str | None) -> tuple[str, tuple[int, int]] | None:
-        """How one generation model's frames differ from the extracted keyframes:
-        ("crop", size) for keyframe_crop, ("resize", size) for keyframe_size, else None."""
-        if model is None:
-            return None
-        crop, size = self.keyframe_crop(model), self.keyframe_size(model)
-        if crop is not None and size is not None:
-            raise ConfigError(
-                f"extraction.models.{model} sets both keyframe_crop and keyframe_size; keep one"
-            )
-        if crop is not None:
-            return "crop", crop
-        return None if size is None else ("resize", size)
-
     def model_keyframes_dir(self, model: str | None) -> Path:
-        """The frames one generation model reads: cut ones when it sets keyframe_crop,
-        resized ones when it sets keyframe_size."""
-        frames = self.model_frames(model)
-        return self.keyframes_dir if frames is None else self.sized_keyframes_dir(frames[1])
+        """The frames one generation model reads, at its image_resolution; without a model,
+        the extracted keyframes."""
+        return self.keyframes_dir if model is None else self.sized_keyframes_dir(
+            self.image_resolution(model)
+        )
+
+    def keyframes_command(self, model: str | None) -> str | None:
+        """How to make the frames of a model that does not read the extracted keyframes."""
+        if self.model_keyframes_dir(model) == self.keyframes_dir:
+            return None
+        width, height = self.image_resolution(model)
+        return (f"python -m preparation crop-keyframes (centre-cut) or resize-keyframes (rescale) "
+                f"with --width {width} --height {height}")
 
     @property
     def source_assets_dir(self) -> Path:
@@ -199,6 +196,12 @@ class RunContext:
             value = {"path": value}
         if not isinstance(value, dict):
             raise ConfigError(f"extraction.models.{model} is missing; add it to {CONFIG_PATH}")
+        renamed = [key for key in RENAMED_FRAME_KEYS if key in value]
+        if renamed:
+            raise ConfigError(
+                f"extraction.models.{model}.{', '.join(renamed)} is now image_resolution: "
+                "[width, height] (see config.example.yaml)"
+            )
         if value.get("backend") != "gemini":
             return value
         moved = sorted(key for key in VERTEX_KEYS if key in value)
@@ -222,59 +225,44 @@ class RunContext:
             self.root, self.model_settings(model).get("path"), f"extraction.models.{model}.path"
         )
 
-    def _frame_setting(self, model: str, key: str) -> tuple[int, int] | None:
+    def image_resolution(self, model: str) -> tuple[int, int]:
+        """(width, height) of the keyframes one model reads, from keyframes/<width>_<height>/:
+        extraction.models.<model>.image_resolution, or that of the extracted keyframes
+        (extraction.visual_evidence.image_resolution) when the model sets none.
+
+        A model with mm_processor_kwargs.max_soft_tokens (Gemma) resizes every image to fill
+        that budget. Frames made for it beforehand must have a size that resize leaves as it is,
+        so that they are not resampled twice; the extracted keyframes are always accepted.
+        """
+        extracted = tuple(self.config["extraction"]["visual_evidence"]["image_resolution"])
         settings = self.model_settings(model)
-        value = settings.get(key)
+        value = settings.get("image_resolution")
         if value is None:
-            return None
-        label = f"extraction.models.{model}.{key}"
-        if settings.get("backend") == "gemini":
-            raise ConfigError(f"{label} applies only to backend: vllm models")
+            return extracted
+        label = f"extraction.models.{model}.image_resolution"
         if (
             not isinstance(value, (list, tuple)) or len(value) != 2
             or any(type(side) is not int or side <= 0 for side in value)
         ):
             raise ConfigError(f"{label} must be [width, height] in positive integers")
-        return value[0], value[1]
-
-    def keyframe_size(self, model: str) -> tuple[int, int] | None:
-        """extraction.models.<model>.keyframe_size as (width, height); None when it is not set.
-
-        The model reads keyframes resized to this size by resize-keyframes. A model with
-        mm_processor_kwargs.max_soft_tokens (Gemma) resizes every image again to fill that
-        budget, so the size must be one that resize leaves as it is.
-        """
-        size = self._frame_setting(model, "keyframe_size")
-        if size is None:
-            return None
-        settings = self.model_settings(model)
+        size = (value[0], value[1])
         budget = (settings.get("mm_processor_kwargs") or {}).get("max_soft_tokens")
-        config_path = self.model_path(model) / "config.json" if budget is not None else None
-        if config_path is not None and config_path.is_file():
+        if size == extracted or budget is None:
+            return size
+        config_path = self.model_path(model) / "config.json"
+        if config_path.is_file():
             vision = json.loads(config_path.read_text(encoding="utf-8")).get("vision_config") or {}
             patch, kernel = vision.get("patch_size"), vision.get("pooling_kernel_size")
             if patch and kernel:
                 kept = soft_token_size(size, budget, patch, kernel)
                 if kept != size:
                     raise ConfigError(
-                        f"extraction.models.{model}.keyframe_size {list(size)} is resized again "
-                        f"to {kept[0]}x{kept[1]} by max_soft_tokens {budget}; use a size it keeps, "
+                        f"{label} {list(size)} is resized again "
+                        f"to {kept[0]}x{kept[1]} by max_soft_tokens {budget}; use the extracted "
+                        f"size {list(extracted)} or a size it keeps, "
                         f"such as {kept_sizes(size, budget, patch, kernel)}"
                     )
         return size
-
-    def keyframe_crop(self, model: str) -> tuple[int, int] | None:
-        """extraction.models.<model>.keyframe_crop as (width, height); None when it is not set."""
-        value = self._frame_setting(model, "keyframe_crop")
-        if value is None:
-            return None
-        label = f"extraction.models.{model}.keyframe_crop"
-        width, height = self.config["extraction"]["visual_evidence"]["image_resolution"]
-        if value[0] > width or value[1] > height:
-            raise ConfigError(
-                f"{label} {list(value)} is larger than the {width}x{height} keyframes it is cut from"
-            )
-        return value[0], value[1]
 
     def step_path(self, step: str, key: str) -> Path:
         """A model path owned by one step, such as scoring.d3_path or evaluation.bge_path."""

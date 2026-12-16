@@ -38,9 +38,9 @@ def main(argv: list[str] | None = None) -> int:
         help="extract-keyframes: keyframe width in pixels instead of "
         "extraction.visual_evidence.image_resolution; frames go to "
         "keyframes/<width>_<height>/. crop-keyframes (with --height): the size the "
-        "keyframes are centre-cut to, for a model that sets keyframe_crop. "
-        "resize-keyframes (with --height): the size the keyframes are resized to, for a "
-        "model that sets keyframe_size. Both write keyframes/<width>_<height>/ too.",
+        "keyframes are centre-cut to. "
+        "resize-keyframes (with --height): the size the keyframes are resized to. "
+        "Both write keyframes/<width>_<height>/ too, for a model with that image_resolution.",
     )
     parser.add_argument(
         "--from", dest="source", metavar="WIDTH_HEIGHT",

@@ -105,7 +105,7 @@ def crop_keyframes(context, content_ids, size, *, source=None, force=False, work
 
     ``source`` is the size of the frames to cut; default: the extracted keyframes.
 
-    The cut frames are what a model with keyframe_crop reads, in extraction and in LoRA
+    The cut frames are what a model with this image_resolution reads, in extraction and in LoRA
     training alike. A frame already there at the right size is kept unless ``force``.
     """
     return _derive_keyframes(context, content_ids, size, source=source, force=force,
@@ -116,7 +116,7 @@ def resize_keyframes(context, content_ids, size, *, source=None, force=False, wo
     """Resize the keyframes of each video to ``size`` (width, height) with bicubic
     resampling, the filter of Gemma's image processor; the aspect ratio follows ``size``.
 
-    The resized frames are what a model with keyframe_size reads, in extraction and in LoRA
+    The resized frames are what a model with this image_resolution reads, in extraction and in LoRA
     training alike. A frame already there at the right size is kept unless ``force``.
     """
     return _derive_keyframes(

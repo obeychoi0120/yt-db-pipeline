@@ -45,8 +45,8 @@ cp config.example.yaml config.yaml
 | `preparation.download.proxy`, `ca_cert_file`, `no_check_certificates` | 사내망용. 프록시 주소와 프록시의 CA 인증서를 주거나, 인증서 검사를 끕니다(`SSL: CERTIFICATE_VERIFY_FAILED`가 날 때) |
 | `extraction.models.<이름>` | `--model`로 고르는 생성 모델. `backend: vllm`(로컬 체크포인트 `path`) 또는 `backend: gemini`(접속 정보는 `cloud.vertex_api`) |
 | `extraction.models.<이름>.mm_processor_kwargs` | vLLM 모델의 이미지 처리 인자. Gemma는 `max_soft_tokens: 140`(키프레임당 120토큰) |
-| `extraction.models.<이름>.keyframe_crop` | vLLM 모델이 읽을 프레임 크기 `[가로, 세로]`. 주면 그 모델의 추출과 LoRA 데이터는 `crop-keyframes`로 가운데를 잘라 둔 프레임을 읽습니다. VisionPsy2와 North-Micro-Vision은 `[640, 352]`(키프레임당 220토큰). 교사·Judge·다른 모델은 `image_resolution` 키프레임을 그대로 봅니다 |
-| `extraction.models.<이름>.keyframe_size` | vLLM 모델이 읽을 프레임 크기 `[가로, 세로]`. 주면 그 모델의 추출과 LoRA 데이터는 `resize-keyframes`로 미리 리사이즈해 둔 프레임을 읽습니다. `keyframe_crop`과 함께 쓸 수 없습니다. Gemma(`max_soft_tokens`)는 어떤 이미지든 토큰 예산을 채우도록 다시 리사이즈하므로, 그 예산이 그대로 두는 크기만 받습니다. 140이면 `[768, 384]`(128토큰)이나 `[720, 432]`(135토큰)이고, `[720, 384]`는 다시 768×384가 되어 거부됩니다. 거부 메시지에 쓸 수 있는 크기를 알려 줍니다 |
+| `extraction.models.<이름>.image_resolution` | 그 모델이 읽을 키프레임 크기 `[가로, 세로]`(vLLM·Gemini 공통). 추출과 LoRA 데이터(`--student`)가 `keyframes/<가로>_<세로>/`를 읽습니다. 빼면 `extraction.visual_evidence.image_resolution`을 씁니다. 추출 크기와 다르면 `crop-keyframes`(가운데 자르기)나 `resize-keyframes`(리사이즈)로 먼저 만들어 둡니다. VisionPsy2와 North-Micro-Vision은 `crop-keyframes`로 자른 `[640, 352]`(키프레임당 220토큰)입니다. Gemma(`max_soft_tokens`)는 어떤 이미지든 토큰 예산을 채우도록 다시 리사이즈하므로, 추출 크기가 아니면 그 예산이 그대로 두는 크기만 받습니다. 140이면 `[768, 384]`(128토큰)이나 `[720, 432]`(135토큰)이고, `[720, 384]`는 다시 768×384가 되어 거부됩니다. 거부 메시지에 쓸 수 있는 크기를 알려 줍니다. 예전 `keyframe_crop`·`keyframe_size`는 이 키로 바꿔야 합니다 |
+| `extraction.visual_evidence.image_resolution` | `extract-keyframes`가 뽑는 크기. Judge·IAB·세그먼트·UMD 단계와, `image_resolution`을 정하지 않은 모델이 이 키프레임을 읽습니다 |
 | `extraction.models.<이름>.vllm` | 그 모델에만 적용할 vLLM 값. `extraction.vllm` 위에 덮어씁니다. VisionPsy2는 기기 Context Length에 맞춘 `max_model_len: 3072` |
 | `extraction.models.<이름>.scene_max_new_tokens` | 모델별 장면당 출력 토큰 한도 |
 | `extraction.models.<이름>.threads` | Gemini 모델의 동시 요청 수(기본 32) |
@@ -142,9 +142,9 @@ conda activate vc_cloud
 - `extract-segment-gt`는 같은 방식으로 세그먼트 표의 Segment Name 가운데 하나를 고릅니다. 표의 세그먼트 전부(31개)와 `none`을 한 질문의 선택지로 내므로 장면당 1회 호출합니다. 일반 장르와 더 구체적인 장르가 모두 맞으면(`Sports`와 `Baseball`, `Drama`와 `Crime Drama`) 구체적인 쪽을, 맞는 장르가 없으면 `none`을 고르게 합니다. 선택지 문구는 Segment Name이고, Audience Definition의 "who watch X contents"가 이름과 다르면 `Action (action or adventure)`처럼 X를 붙입니다. 표나 `model_id`가 바뀌면 기존 라벨을 지우고 다시 만듭니다.
 - `classify-umd-categories`(선택)는 영상의 키프레임 전체에서 처음과 끝을 포함해 균등 간격으로 최대 `max_frames`장(기본 50)을 골라, 한 요청에 Gemini Decisions API로 보냅니다. 50장이면 4분 10초까지는 5초 간격 그대로이고, 그보다 긴 영상은 간격이 넓어집니다. 질문은 하나이고, 선택지는 분류표의 소분류 232개 전부와 `none`입니다. 이름의 대분류(`Sports_001`의 `Sports`)는 모델에 주지 않으며, 선택지 문구는 `Law (Action and Thriller)`처럼 소속 대분류를 괄호로 붙입니다. 키프레임은 디스크의 PNG를 그대로 보냅니다. 분류표, `model_id`, `max_frames`가 바뀌면 기존 라벨을 지우고 다시 만듭니다. 키프레임이 없는 영상은 건너뛰고, 실패한 영상만 다음 실행에서 다시 묻습니다. 다른 단계는 이 결과를 쓰지 않습니다.
 - 키프레임은 30초 창을 6등분한 각 구간의 시작(0, 5, 10, …, 25초)에서 뽑습니다. 영상 끝에서 잘린 마지막 창도 같은 간격입니다(65초 영상이면 마지막 창은 60초 한 장). 예전에는 구간 가운데(2.5, 7.5, …초)였습니다. 타임스탬프 JSON이 달라지므로 다음 `extract-keyframes`에서 모든 영상이 자동으로 다시 추출되고, 예전 PNG(`0002_5.png` 등)는 지워지지 않고 남습니다. 어느 단계도 그 파일을 읽지 않으니 필요 없으면 직접 지우세요. 예전 키프레임으로 만든 그래프·점수·라벨이 있는 Run은 새 키프레임과 섞이지 않도록 새 `RUN_ID`로 추출부터 다시 돌립니다.
-- `extract-keyframes --width W --height H`는 `extraction.visual_evidence.image_resolution` 대신 그 크기로 뽑아 `keyframes/<W>_<H>/`에 둡니다. 하나만 주면 나머지는 설정값입니다. 비율이 다르면 잘라내지 않고 검은 여백을 넣으며, 원본은 `videos/`의 영상입니다(`videos_1080p/`는 쓰지 않음). 이후 단계는 설정의 `image_resolution` 폴더를 읽으므로, 그 키프레임으로 추출·채점하려면 설정도 같은 값으로 바꿉니다.
-- `crop-keyframes --from <W0>_<H0> --width W --height H`는 `keyframes/<W0>_<H0>/` 키프레임의 가운데를 그 크기로 잘라 `keyframes/<W>_<H>/`에 둡니다. `--from`을 빼면 `image_resolution` 키프레임을 자릅니다. 뽑은 프레임과 자른 프레임이 같은 `keyframes/` 아래에 크기 이름으로만 구분되므로, 같은 크기를 `extract-keyframes`(여백 추가)와 `crop-keyframes`(잘라내기) 양쪽으로 만들지 마세요(640×360 → 640×352면 위아래 4픽셀씩). 크기를 바꾸지 않고 자르기만 하며, 영상을 다시 디코딩하지 않습니다. `keyframe_crop`이 같은 값인 모델만 이 프레임을 읽습니다. 이미 있는 프레임은 건너뛰고 `--force`로 다시 자릅니다.
-- `resize-keyframes --from <W0>_<H0> --width W --height H`는 `keyframes/<W0>_<H0>/` 키프레임을 그 크기로 리사이즈해(bicubic, Gemma 이미지 프로세서와 같은 필터) `keyframes/<W>_<H>/`에 둡니다. 비율이 달라지면 늘이거나 줄이고, 자르지 않습니다. `keyframe_size`가 같은 값인 모델만 이 프레임을 읽습니다. 같은 크기를 `crop-keyframes`와 `resize-keyframes` 양쪽으로 만들지 마세요. 이미 있는 프레임은 건너뛰고 `--force`로 다시 만듭니다.
+- `extract-keyframes --width W --height H`는 `extraction.visual_evidence.image_resolution` 대신 그 크기로 뽑아 `keyframes/<W>_<H>/`에 둡니다. 하나만 주면 나머지는 설정값입니다. 비율이 다르면 잘라내지 않고 검은 여백을 넣으며, 원본은 `videos/`의 영상입니다(`videos_1080p/`는 쓰지 않음). 이 키프레임으로 그래프를 추출하려면 모델의 `image_resolution`을, 채점·라벨까지 바꾸려면 `extraction.visual_evidence.image_resolution`을 같은 값으로 바꿉니다.
+- `crop-keyframes --from <W0>_<H0> --width W --height H`는 `keyframes/<W0>_<H0>/` 키프레임의 가운데를 그 크기로 잘라 `keyframes/<W>_<H>/`에 둡니다. `--from`을 빼면 `image_resolution` 키프레임을 자릅니다. 뽑은 프레임과 자른 프레임이 같은 `keyframes/` 아래에 크기 이름으로만 구분되므로, 같은 크기를 `extract-keyframes`(여백 추가)와 `crop-keyframes`(잘라내기) 양쪽으로 만들지 마세요(640×360 → 640×352면 위아래 4픽셀씩). 크기를 바꾸지 않고 자르기만 하며, 영상을 다시 디코딩하지 않습니다. 모델별 `image_resolution`이 같은 값인 모델만 이 프레임을 읽습니다. 이미 있는 프레임은 건너뛰고 `--force`로 다시 자릅니다.
+- `resize-keyframes --from <W0>_<H0> --width W --height H`는 `keyframes/<W0>_<H0>/` 키프레임을 그 크기로 리사이즈해(bicubic, Gemma 이미지 프로세서와 같은 필터) `keyframes/<W>_<H>/`에 둡니다. 비율이 달라지면 늘이거나 줄이고, 자르지 않습니다. 모델별 `image_resolution`이 같은 값인 모델만 이 프레임을 읽습니다. 같은 크기를 `crop-keyframes`와 `resize-keyframes` 양쪽으로 만들지 마세요. 이미 있는 프레임은 건너뛰고 `--force`로 다시 만듭니다.
 - VisionPsy2는 이미지 크기가 토큰 수를 정하므로(32×32픽셀당 1토큰) `model-view`가 필요 없습니다. `build-dataset --student visionpsy2`가 잘라 낸 프레임 경로로 `sft/visionpsy2/`를 만들고, 학습은 원본 체크포인트에 `--model-type qwen3_5 --template qwen3_5`로 돌립니다. `-- --max_length 3072`를 주면 ms-swift가 기기 Context Length를 넘는 샘플을 제외합니다. `--student` 없이 돌린 `build-dataset`은 지금처럼 `sft/`에 `image_resolution` 키프레임 경로로 씁니다.
 - North-Micro-Vision(`cohere_compass`)도 이미지 토큰 규칙이 같아 VisionPsy2와 같은 프레임을 읽고 `model-view`가 필요 없습니다. `train_lora.sh --trainer peft`는 [train_lora_peft.py](src/finetuning/train_lora_peft.py)를 돌립니다. 체크포인트의 chat template을 그대로 써서 추출과 같은 프롬프트로 학습하고, 정답과 턴 종료 토큰에만 손실을 겁니다. LoRA는 언어 모델의 선형층에만 붙고 비전 인코더는 고정입니다. 하이퍼파라미터 기본값과 체크포인트 폴더 구조는 ms-swift 경로와 같아서 `merge`는 같은 명령입니다(체크포인트에 `args.json`이 있으면 `swift export`, 없으면 PEFT로 병합하고 토크나이저·프로세서 파일은 원본에서 그대로 복사). L4 24GB에서 batch 2에 약 11GB를 씁니다.
 - LoRA 데이터는 `sft/<학생>/`, 학습 출력은 `lora/<학생>/`에 둡니다(예: `sft/northmicro/`, `lora/northmicro/`). 예전의 `sft_<학생>/`은 더 읽지 않으니 `sft/<학생>/`으로 옮기세요.
@@ -167,7 +167,7 @@ conda activate vc_cloud
 artifacts/preparation/manifest.csv, splits.csv
 artifacts/preparation/keyframes/640_360/<content_id>/<SSSS>.png   # 초 4자리, 소수가 있으면 <SSSS>_<십분의 일초>.png
 artifacts/preparation/keyframes/640_352/<content_id>/<SSSS>.png   # crop-keyframes --from 640_360 --width 640 --height 352
-artifacts/preparation/keyframes/768_384/<content_id>/<SSSS>.png   # resize-keyframes --from 640_360 --width 768 --height 384 (keyframe_size)
+artifacts/preparation/keyframes/768_384/<content_id>/<SSSS>.png   # resize-keyframes --from 640_360 --width 768 --height 384
 artifacts/preparation/source_assets/<content_id>/timestamp_fixed_30s.json
 artifacts/runs/<RUN_ID>/extraction/graph_<모델>/<content_id>.jsonl
 artifacts/runs/<RUN_ID>/extraction/scene_iab_taxonomy/<content_id>.jsonl
@@ -309,7 +309,7 @@ actor_1 - plating - target_1; none; unknown
 
 ## 프롬프트
 
-파서는 [scene_graph_v8_2.md](prompts/scene_graph_v8_2.md)(ID 형식)와 [scene_graph_v9_base.md](prompts/scene_graph_v9_base.md)(이름 형식)를 기준으로 합니다. 프롬프트를 바꾸면 [prompts/update_note.md](prompts/update_note.md)를 함께 갱신합니다. 학습과 추론은 같은 프롬프트와 같은 이미지 입력(Gemma는 `max_soft_tokens`와 `keyframe_size`, VisionPsy2는 `keyframe_crop`)을 써야 하므로, `build-dataset`은 교사 추출에 쓴 프롬프트와 다르면 중단합니다. LoRA 정답은 그 프롬프트의 예시와 같은 형식으로 씁니다(v8_2는 ID, v9_base는 `; tool: …; place: …` 라벨, v9_short·v10은 라벨 없는 고정 두 칸 `; tool; place`).
+파서는 [scene_graph_v8_2.md](prompts/scene_graph_v8_2.md)(ID 형식)와 [scene_graph_v9_base.md](prompts/scene_graph_v9_base.md)(이름 형식)를 기준으로 합니다. 프롬프트를 바꾸면 [prompts/update_note.md](prompts/update_note.md)를 함께 갱신합니다. 학습과 추론은 같은 프롬프트와 같은 이미지 입력(모델별 `image_resolution`, Gemma는 `max_soft_tokens`도)을 써야 하므로, `build-dataset`은 교사 추출에 쓴 프롬프트와 다르면 중단합니다. LoRA 정답은 그 프롬프트의 예시와 같은 형식으로 씁니다(v8_2는 ID, v9_base는 `; tool: …; place: …` 라벨, v9_short·v10은 라벨 없는 고정 두 칸 `; tool; place`).
 
 ## 테스트
 

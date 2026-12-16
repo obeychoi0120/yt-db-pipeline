@@ -71,7 +71,7 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 
 # ---------------------------------------------------------------------------------------------
 # VisionPsy2-850M을 학생으로 쓸 때: 위 gemma4_e2b 줄 대신 아래 줄을 씁니다(주석을 풀어서 실행).
-#   config.yaml의 extraction.models에 visionpsy2(keyframe_crop: [640, 352])가 있어야 합니다.
+#   config.yaml의 extraction.models에 visionpsy2(image_resolution: [640, 352])가 있어야 합니다.
 #   교사(Gemini) 추출·채점은 위 2·3단계 그대로이고, 프롬프트는 기기 Context Length 3,072에
 #   들어가는 prompts/scene_graph_v10.md를 씁니다.
 #
@@ -107,7 +107,7 @@ python -m scoring calc-f1-agreement --run-id $RUN_ID --students gemma4_e2b gemma
 
 # ---------------------------------------------------------------------------------------------
 # North-Micro-Vision-Instruct를 학생으로 쓸 때: VisionPsy2와 같은 640x352 프레임과 v10 프롬프트를 씁니다.
-#   config.yaml의 extraction.models에 northmicro(keyframe_crop: [640, 352])가 있어야 합니다.
+#   config.yaml의 extraction.models에 northmicro(image_resolution: [640, 352])가 있어야 합니다.
 #   ms-swift가 지원하지 않아 LoRA는 PEFT로 학습합니다: requirements-finetune-peft.txt를 설치한 NM_ENV.
 #
 # 2'·3'. 학생 추출과 채점 (val)

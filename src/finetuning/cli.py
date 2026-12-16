@@ -15,7 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--student",
         help="build-dataset: the model to train. Its records use the frames it reads in "
-        "extraction (keyframe_crop, keyframe_size) and go to sft/<student>/; default: sft/ "
+        "extraction (its image_resolution) and go to sft/<student>/; default: sft/ "
         "on the extracted keyframes.",
     )
     parser.add_argument("--min-scene-score", type=float,

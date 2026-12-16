@@ -103,7 +103,7 @@ def parse_size(value: str) -> tuple[int, int]:
 
 def crop(context, *, force=False, limit=None, content_ids=None, width=None, height=None,
          source=None, **_):
-    """Cut keyframes of one size to the input size of a model that sets keyframe_crop.
+    """Cut keyframes of one size to the image_resolution of a model.
 
     ``source`` (--from) names the frames to cut, as <width>_<height>; default: the extracted
     keyframes (image_resolution).
@@ -114,7 +114,7 @@ def crop(context, *, force=False, limit=None, content_ids=None, width=None, heig
 
 def resize(context, *, force=False, limit=None, content_ids=None, width=None, height=None,
            source=None, **_):
-    """Resize keyframes of one size to the input size of a model that sets keyframe_size.
+    """Resize keyframes of one size to the image_resolution of a model.
 
     ``source`` (--from) names the frames to resize, as <width>_<height>; default: the
     extracted keyframes (image_resolution).

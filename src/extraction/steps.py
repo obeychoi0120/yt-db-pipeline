@@ -22,8 +22,8 @@ from pipeline_runtime import scene_arm
 from visual_sampling import KEYFRAME_POSITION
 
 # Model entry keys that are not part of the recorded model identity: how requests are sent, and
-# the output limit that the generation settings record on their own.
-RUNTIME_KEYS = ("backend", "threads", "scene_max_new_tokens")
+# the output limit and frame size that the generation settings record on their own.
+RUNTIME_KEYS = ("backend", "threads", "scene_max_new_tokens", "image_resolution")
 GEMINI_THREADS = 32
 
 
@@ -77,12 +77,8 @@ def prompt_provenance(
         }
     settings["visual_evidence"] = {
         **extraction["visual_evidence"], "keyframe_position": KEYFRAME_POSITION,
+        "image_resolution": list(context.image_resolution(model)),
     }
-    frames = context.model_frames(model)
-    if frames is not None:
-        # Recorded only when set, so the identity of every other model stays as it was.
-        key = "keyframe_crop" if frames[0] == "crop" else "keyframe_size"
-        settings["visual_evidence"][key] = list(frames[1])
     settings["response_parser"] = GRAPH_PARSER_VERSION
     return {
         "scene_arm": scene_arm(model),

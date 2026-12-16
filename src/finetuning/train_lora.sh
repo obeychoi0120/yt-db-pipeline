@@ -8,12 +8,12 @@
 #       --output-dir <run>/lora/<model> [--epochs 3] [-- extra swift sft args...]
 #
 # Gemma: --model must be the directory made by `python -m finetuning model-view`, so that the
-# image token budget is the same as in extraction. With keyframe_size, build the dataset with
-# `build-dataset --student <model>` so that it holds the resized frames.
+# image token budget is the same as in extraction. When it has its own image_resolution, build the
+# dataset with `build-dataset --student <model>` so that it holds those frames.
 #
 # VisionPsy2 (Qwen3.5 family): --model is the checkpoint itself; the image tokens follow the
-# image size, so the dataset must come from `build-dataset --student <model>` (frames already
-# cut to keyframe_crop). Pass the model type, the template and the device's context length:
+# image size, so the dataset must come from `build-dataset --student <model>` (frames of
+# its image_resolution). Pass the model type, the template and the device's context length:
 #   --model-type qwen3_5 --template qwen3_5 --max-length 3072
 # ms-swift drops a sample longer than --max-length. The qwen3_5 template writes the empty
 # think block the checkpoint's chat template pre-fills, so training matches extraction.
@@ -152,8 +152,8 @@ if unit:
                 f"[ERROR] the training images are {width}x{height}, which a {actual} checkpoint "
                 f"resizes to a multiple of {unit}: {images[0]}\n"
                 "        Build the dataset with `python -m finetuning build-dataset --student "
-                "<model>` so that it holds the frames made for this model (keyframe_crop, "
-                "keyframe_size)."
+                "<model>` so that it holds the frames made for this model "
+                "(its image_resolution)."
             )
 print(f"checkpoint={resolved} model_type={actual}")
 PY

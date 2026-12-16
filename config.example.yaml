@@ -35,7 +35,7 @@ preparation:
 
 extraction:
   visual_evidence:
-    image_resolution: [640, 360]
+    image_resolution: [640, 360]   # size extract-keyframes makes; read by the judge, the label steps and a model without its own
     scene_duration: 30
     num_keyframes: 6
   vllm:
@@ -51,9 +51,12 @@ extraction:
   models:
     # Generation models (--model names) name a backend: vllm (local checkpoint) or gemini (Vertex AI,
     # connected through cloud.vertex_api).
+    # image_resolution: the frames a model reads, keyframes/<width>_<height>/. A size other than the
+    # extracted one is made first with python -m preparation crop-keyframes or resize-keyframes.
     gemini:
       backend: gemini
       model_id: gemini-3.8-flash
+      image_resolution: [640, 360]
       temperature: 0.0
       thinking_level: low
       media_resolution: MEDIA_RESOLUTION_LOW
@@ -62,16 +65,18 @@ extraction:
     gemma4_e2b:
       backend: vllm
       path: /path/to/models/gemma-4-E2B-it
+      image_resolution: [640, 360]
       mm_processor_kwargs: {max_soft_tokens: 140}   # Image token budget per keyframe; must match between extraction and LoRA training.
       scene_max_new_tokens: 512   # output token limit per scene
-      # Without keyframe_size Gemma resizes 640x360 itself to 720x384 (120 tokens). To read frames
-      # resized beforehand, set a size the budget keeps as it is (720x384 is resized again to
-      # 768x384), make them with python -m preparation resize-keyframes --from 640_360 --width 768
-      # --height 384, and build the LoRA data with build-dataset --student gemma4_e2b.
-      # keyframe_size: [768, 384]   # 128 tokens per keyframe
+      # Gemma resizes 640x360 itself to 720x384 (120 tokens). To read frames resized beforehand,
+      # set a size the budget keeps as it is, such as [720, 432] (135 tokens) or [768, 384] (128
+      # tokens); [720, 384] is resized again to 768x384 and is refused. Make them with python -m
+      # preparation resize-keyframes --from 640_360 --width 720 --height 432, and build the LoRA
+      # data with build-dataset --student gemma4_e2b.
     gemma4_e2b_lora:
       backend: vllm
       path: artifacts/runs/RUN_ID/models/gemma4_e2b_lora
+      image_resolution: [640, 360]
       mm_processor_kwargs: {max_soft_tokens: 140}   # Image token budget per keyframe; must match between extraction and LoRA training.
       scene_max_new_tokens: 512   # output token limit per scene
     # VisionPsy2-850M (Qwen3.5 family): image tokens follow the image size, one per 32x32 pixels.
@@ -81,13 +86,13 @@ extraction:
       # Read keyframes centre-cut to this size (640x360 loses 4 rows at the top and bottom:
       # 220 tokens per keyframe). Make them first: python -m preparation crop-keyframes
       # --from 640_360 --width 640 --height 352. LoRA data follows it with build-dataset --student visionpsy2.
-      keyframe_crop: [640, 352]
+      image_resolution: [640, 352]
       vllm: {max_model_len: 3072}   # this model's own vLLM values over extraction.vllm; here the device's context length
       scene_max_new_tokens: 512   # output token limit per scene
     visionpsy2_lora:
       backend: vllm
       path: artifacts/models/visionpsy2_lora
-      keyframe_crop: [640, 352]
+      image_resolution: [640, 352]
       vllm: {max_model_len: 3072}
       scene_max_new_tokens: 512
     # North-Micro-Vision-Instruct (Cohere, model_type cohere_compass): the same image token rule
@@ -96,13 +101,13 @@ extraction:
     northmicro:
       backend: vllm
       path: /path/to/models/North-Micro-Vision-Instruct
-      keyframe_crop: [640, 352]
+      image_resolution: [640, 352]
       vllm: {max_model_len: 3072}
       scene_max_new_tokens: 512
     northmicro_lora:
       backend: vllm
       path: artifacts/models/northmicro_lora
-      keyframe_crop: [640, 352]
+      image_resolution: [640, 352]
       vllm: {max_model_len: 3072}
       scene_max_new_tokens: 512
 

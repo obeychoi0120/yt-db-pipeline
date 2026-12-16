@@ -5,8 +5,8 @@ mm_processor_kwargs at run time; the training tool reads processor_config.json, 
 view is a directory of symlinks to the checkpoint with only that file rewritten.
 
 Only a model with max_soft_tokens (Gemma) needs it. A model whose image tokens follow the
-image size (Qwen-family, such as VisionPsy2 with keyframe_crop) trains on its checkpoint as it is.
-A Gemma with keyframe_size still needs the view: its frames are a size that budget keeps as it is.
+image size (Qwen-family, such as VisionPsy2) trains on its checkpoint as it is.
+A Gemma reading frames resized beforehand still needs the view.
 """
 
 from __future__ import annotations

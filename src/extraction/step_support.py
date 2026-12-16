@@ -89,24 +89,23 @@ def visual_rows(
 ) -> list[dict[str, Any]]:
     """Prepared keyframe locations of the selected manifest videos.
 
-    ``model`` names the generation model that reads the frames: one that sets keyframe_crop
-    gets the frames cut by crop-keyframes, one that sets keyframe_size the frames resized by
-    resize-keyframes; every other reader gets the extracted keyframes.
+    ``model`` names the generation model that reads the frames and gets those of its
+    image_resolution; every other reader gets the extracted keyframes.
     """
     sampling = context.config["extraction"]["visual_evidence"]
     name = timestamp_filename(sampling["scene_duration"], sampling["num_keyframes"])
-    frames = context.model_frames(model)
+    command = context.keyframes_command(model)
     frames_root = context.model_keyframes_dir(model)
     rows: list[dict[str, Any]] = []
-    unprepared = uncut = 0
+    unprepared = unmade = 0
     for content_id in selected_content_ids(context, split=split):
         timestamp = context.source_assets_dir / content_id / name
         if not timestamp.is_file():
             # Not downloaded or not yet extracted; such videos never block the others.
             unprepared += 1
             continue
-        if frames is not None and not (frames_root / content_id).is_dir():
-            uncut += 1
+        if command is not None and not (frames_root / content_id).is_dir():
+            unmade += 1
             continue
         if limit is not None and len(rows) >= limit:
             break
@@ -119,19 +118,13 @@ def visual_rows(
         )
     if unprepared:
         print(f"[PREPARE] skipping {unprepared} video(s) without prepared keyframes", flush=True)
-    cut_command = (
-        f"python -m preparation {frames[0]}-keyframes --width {frames[1][0]} "
-        f"--height {frames[1][1]}"
-        if frames is not None else ""
-    )
-    if uncut:
-        kind = "cut" if frames[0] == "crop" else "resized"
-        print(f"[PREPARE] skipping {uncut} video(s) without {kind} keyframes; run {cut_command}",
-              flush=True)
+    if unmade:
+        print(f"[PREPARE] skipping {unmade} video(s) without {frames_root.name} keyframes; "
+              f"run {command}", flush=True)
     if not rows:
         raise ExtractionStepError(
             "no prepared videos selected; check the manifest, --split and --limit, and run "
             "python -m preparation extract-keyframes"
-            + (f" and {cut_command}" if frames is not None else "")
+            + (f", then {command}" if command is not None else "")
         )
     return rows
