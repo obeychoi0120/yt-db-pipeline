@@ -110,6 +110,21 @@ extraction:
       image_resolution: [640, 352]
       vllm: {max_model_len: 3072}
       scene_max_new_tokens: 512
+    # Qwen3-VL-2B-Instruct (qwen3_vl) and Qwen3.5-2B (qwen3_5, non-thinking by default): the same
+    # image token rule as VisionPsy2 (one token per 32x32 pixels), so they read the same 640x352
+    # frames (220 tokens per keyframe) with the same context length as the other small models.
+    qwen3_vl_2b:
+      backend: vllm
+      path: /path/to/models/Qwen3-VL-2B-Instruct
+      image_resolution: [640, 352]
+      vllm: {max_model_len: 3072}
+      scene_max_new_tokens: 512
+    qwen3_5_2b:
+      backend: vllm
+      path: /path/to/models/Qwen3.5-2B
+      image_resolution: [640, 352]
+      vllm: {max_model_len: 3072}
+      scene_max_new_tokens: 512
 
   # Decisions API steps (extract-iab-gt, extract-segment-gt, classify-umd-categories);
   # the API key is cloud.gemini_api.api_key.
