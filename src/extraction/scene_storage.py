@@ -55,7 +55,8 @@ def validate_scene_payload(path, row):
         warning_tags(row["warning"])
         graph = row["scene_graph"]
         if isinstance(graph, dict):
-            if set(graph) != set(GRAPH_JSON_SCHEMA["properties"]):
+            # medium is optional: v11 graphs have format alone.
+            if not set(GRAPH_JSON_SCHEMA["required"]) <= set(graph) <= set(GRAPH_JSON_SCHEMA["properties"]):
                 raise UnsupportedArtifactError(f"unsupported Graph fields; expected Context/Entities/Actions: {path}")
             if isinstance(graph["actions"], list) and any(
                 isinstance(action, dict) and set(action) != set(GRAPH_JSON_SCHEMA["properties"]["actions"]["items"]["properties"])

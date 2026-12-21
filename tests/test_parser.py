@@ -88,3 +88,17 @@ def test_name_form_labelled_slots_take_defaults():
 def test_broken_output_fails_instead_of_guessing():
     parsed = parse_or_repair_graph('{"medium": "live_action"}')
     assert parsed.graph is None and parsed.warning == ("PARSE_FAILED",)
+
+
+def test_stored_scene_rows_accept_graphs_with_and_without_medium(tmp_path):
+    from extraction.scene_storage import UnsupportedArtifactError, validate_scene_payload
+
+    text = "[Context]\n{}format: gameplay\ntopics: dragon fight\n[Entities]\nchampion\n[Actions]\nnone"
+    path = tmp_path / "v1.jsonl"
+    for medium in ("", "medium: gameplay\n"):
+        graph = parse_or_repair_graph(text.format(medium)).graph
+        row = {"content_id": "v1", "scene_idx": 0, "tokens": 10, "warning": [], "scene_graph": graph}
+        validate_scene_payload(path, row)
+    del graph["topics"]
+    with pytest.raises(UnsupportedArtifactError):
+        validate_scene_payload(path, row)
