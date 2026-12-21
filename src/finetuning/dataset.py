@@ -52,6 +52,9 @@ def build_dataset(context, *, teacher, schema, student=None, min_scene_score=Non
     extraction (those of its image_resolution), so training sees the same pixels."""
     settings = finetuning_settings(context)
     threshold = settings["min_scene_score"] if min_scene_score is None else min_scene_score
+    if threshold is not None and threshold <= 0:
+        # No score is below 0: every scene is kept and the teacher needs no scores.
+        threshold = None
     prompt_path = context.prompt_path(schema)
     prompt = prompt_path.read_text(encoding="utf-8")
     form = prompt_form(prompt)

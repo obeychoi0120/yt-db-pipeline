@@ -210,6 +210,13 @@ def test_build_dataset_uses_the_frames_of_the_student(tmp_path, monkeypatch):
 
     # Without a student: sft/ on the extracted keyframes, as before.
     build_dataset(context, teacher="gemini", schema=str(schema))
+    # No teacher scores exist here: a threshold above 0 keeps nothing, 0 asks for no scores.
+    with pytest.raises(RuntimeError, match="have no gemini score"):
+        build_dataset(context, teacher="gemini", schema=str(schema), min_scene_score=0.7)
+    build_dataset(context, teacher="gemini", schema=str(schema), min_scene_score=0.0)
+    stats = json.loads((context.run_root / "sft" / "stats.json").read_text())
+    assert stats["min_scene_score"] is None
+    assert stats["splits"]["train"]["kept"] == stats["splits"]["train"]["scenes"] > 0
     record = read_jsonl(context.run_root / "sft" / "train.jsonl")[0]
     assert record["images"] == [
         str(context.keyframes_dir / CONTENT_ID / name) for name in ("0000.png", "0005.png")

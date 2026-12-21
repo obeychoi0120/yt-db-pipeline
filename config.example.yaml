@@ -151,7 +151,7 @@ scoring:
   reference_threshold: 0.7   # minimum claim score to enter the pooled recall reference
 
 finetuning:
-  min_scene_score: null      # drop teacher scenes whose mean unit score is below this
+  min_scene_score: null      # drop teacher scenes whose mean unit score is below this; null or 0 keeps all, unscored too
   score_units: [context, entity, action]   # units averaged into the scene score; role is also scored
 
 evaluation:

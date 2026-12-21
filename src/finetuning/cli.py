@@ -19,7 +19,8 @@ def main(argv: list[str] | None = None) -> int:
         "on the extracted keyframes.",
     )
     parser.add_argument("--min-scene-score", type=float,
-                        help="build-dataset: drop teacher scenes scored below this.")
+                        help="build-dataset: drop teacher scenes scored below this. 0 keeps every "
+                             "scene and needs no scores.")
     parser.add_argument("--allow-prompt-mismatch", action="store_true")
     parser.add_argument("--model", help="model-view: the Gemma student, such as gemma4_e2b.")
     parser.add_argument("--training-dir", help="merge: the output directory of train_lora.sh.")
