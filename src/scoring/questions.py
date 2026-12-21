@@ -30,10 +30,12 @@ def question(claim: dict) -> dict | None:
     """The d3 question of one claim; None when the claim scores without a question."""
     kind, value = claim["kind"], claim["value"]
     if kind in ("medium", "format"):
-        options = MEDIA if kind == "medium" else FORMATS
+        # A v11 graph writes the medium under format; such a claim says so in "values".
+        medium = kind == "medium" or claim.get("values") == "medium"
+        options = MEDIA if medium else FORMATS
         if value not in options:
             return None  # a label outside the prompt's list is wrong by definition
-        text = ("What is the medium of this segment?" if kind == "medium"
+        text = ("What is the medium of this segment?" if medium
                 else "What is the presentation format of this segment?")
         return {"type": "choice", "instructions": text, "criteria": dict(options)}
     if kind == "topic":

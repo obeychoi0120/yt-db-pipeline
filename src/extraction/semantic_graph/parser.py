@@ -13,7 +13,7 @@ from typing import Any
 from extraction.graph_warnings import PARSE_FAILED
 from extraction.structured_output import OutputValidationError, normalize_graph_references
 
-GRAPH_PARSER_VERSION = "graph-text/v25"
+GRAPH_PARSER_VERSION = "graph-text/v26"
 _SECTIONS = ("Context", "Entities", "Actions")
 _ID = re.compile(r"[\w.-]+")
 _BULLET = re.compile(r"^(?:[-*•]\s+|\d+[.)]\s+)")
@@ -246,7 +246,8 @@ def _parse_context_actions(text, *, repair):
                 raise GraphTextError("empty topic or none mixed with topics")
         else:
             context[key] = value
-    if set(context) != {"medium", "format", "topics"}:
+    # medium is written through v10 only; from v11 format is the one label.
+    if not {"format", "topics"} <= set(context):
         raise GraphTextError("missing context field")
     # A whole entity section uses either names or id: kind rows.
     entity_styles = {bool(re.search(r"[:：]", re.split(r"[;；]", row, maxsplit=1)[0]))

@@ -8,7 +8,7 @@ from extraction.semantic_graph.parser import GraphTextError, _parse_context_acti
 
 # id: ``id: kind`` entities (v8_2). name: entity names with labelled, optional role slots
 # (v9_base: ``; tool: knife; place: kitchen``). name_fixed: entity names with both role slots
-# always written, unlabelled (v9_short, v10: ``; knife; kitchen``).
+# always written, unlabelled (v9_short, v10, v11: ``; knife; kitchen``).
 FORMS = ("id", "name", "name_fixed")
 SLOT_LABELS = ("tool:", "place:")
 
@@ -57,13 +57,13 @@ def _reference(value, names=None):
 
 def serialize_graph(graph: dict, form: str = "id") -> str:
     """Canonical text of one graph in ID form (v8_2), name form with labelled slots (v9_base)
-    or name form with both slots always written (v9_short, v10)."""
+    or name form with both slots always written (v9_short, v10, v11)."""
     if form not in FORMS:
         raise ValueError(f"form must be one of {', '.join(FORMS)}")
     lines = [
         "[Context]",
-        f"medium: {graph['medium']}",
-        f"format: {graph['format']}",
+        # A graph has medium through v10 only.
+        *(f"{label}: {graph[label]}" for label in ("medium", "format") if label in graph),
         "topics: " + ("; ".join(graph["topics"]) if graph["topics"] else "none"),
         "[Entities]",
     ]

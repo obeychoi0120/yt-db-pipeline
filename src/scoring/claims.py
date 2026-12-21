@@ -1,6 +1,6 @@
 """Split one scene graph into atomic claims a decision model can check.
 
-Units follow the fields that are embedded downstream: Context (medium, format, topics),
+Units follow the fields that are embedded downstream: Context (its labels and topics),
 Entity (one claim per entity, its attributes included), Action (one claim per action: its
 actor doing it) and Role (one claim per target, tool or place an action names). A claim
 counts for no more than its parent: an action's parent is its actor, a role's is its action.
@@ -36,6 +36,17 @@ ROLES = ("target", "tool", "place")
 UNITS = ("context", "entity", "action", "role")
 
 
+def label_options(graph: dict) -> dict[str, dict]:
+    """The Context labels of a graph, each with the values its prompt lists.
+
+    Through v10 a graph has medium and a presentation format. From v11 its one label is
+    format, which holds a medium value.
+    """
+    if "medium" in graph:
+        return {"medium": MEDIA, "format": FORMATS}
+    return {"format": MEDIA}
+
+
 def describe(entity: dict) -> str:
     """An entity as it is named in questions: kind plus its distinguishing attributes."""
     if entity["attributes"]:
@@ -45,10 +56,12 @@ def describe(entity: dict) -> str:
 
 def graph_claims(graph: dict) -> list[dict]:
     entities = {entity["id"]: entity for entity in graph["entities"]}
-    claims = [
-        {"id": "medium", "unit": "context", "kind": "medium", "value": graph["medium"]},
-        {"id": "format", "unit": "context", "kind": "format", "value": graph["format"]},
-    ]
+    claims = []
+    for label, options in label_options(graph).items():
+        claim = {"id": label, "unit": "context", "kind": label, "value": graph[label]}
+        if label == "format" and options is MEDIA:
+            claim["values"] = "medium"  # asked as the medium question (v11)
+        claims.append(claim)
     for index, topic in enumerate(graph["topics"]):
         claims.append({"id": f"topic:{index}", "unit": "context", "kind": "topic", "value": topic})
     for entity in graph["entities"]:

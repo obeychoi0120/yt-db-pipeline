@@ -8,9 +8,79 @@
 
 ## scene_graph
 
-대상(최신순): [v10](../prompts/scene_graph_v10.md) → [v9_extended](../prompts/scene_graph_v9_extended.md) · [v9_base](../prompts/scene_graph_v9_base.md) · [v9_short](../prompts/scene_graph_v9_short.md) → [v9(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v9.md) → [v8_2](../prompts/scene_graph_v8_2.md) → [v8](../prompts/scene_graph_v8.md) → [v7(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v7.md) → [v6(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v6.md) → [v5(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v5.md) → [v4(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v4.md)
+대상(최신순): [v11](../prompts/scene_graph_v11.md) → [v10](../prompts/scene_graph_v10.md) → [v9_extended](../prompts/scene_graph_v9_extended.md) · [v9_base](../prompts/scene_graph_v9_base.md) · [v9_short](../prompts/scene_graph_v9_short.md) → [v9(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v9.md) → [v8_2](../prompts/scene_graph_v8_2.md) → [v8](../prompts/scene_graph_v8.md) → [v7(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v7.md) → [v6(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v6.md) → [v5(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v5.md) → [v4(삭제됨)](https://github.com/obeychoi0120/ViewingContextPipeline/commits/HEAD/prompts/scene_graph_v4.md)
 
-**개선 흐름: 콘텐츠 맥락과 행동을 분리 → 같은 주제 안의 차별점 보존 → 행동별 역할과 불확실성 명확화 → receiver 제거로 역할 구분 부담 축소 → 이름 직접 참조와 모델 크기별 프롬프트 분리 → 규칙 문장 간소화(v10, 효과 미검증) → tool·place 라벨화와 줄 배치 템플릿(v9·v10, 효과 미검증) → 행동 반복 방지 규칙(v9·v10, 효과 미검증) → v10 tool·place 라벨 제거와 고정 두 칸(효과 미검증).**
+**개선 흐름: 콘텐츠 맥락과 행동을 분리 → 같은 주제 안의 차별점 보존 → 행동별 역할과 불확실성 명확화 → receiver 제거로 역할 구분 부담 축소 → 이름 직접 참조와 모델 크기별 프롬프트 분리 → 규칙 문장 간소화(v10, 효과 미검증) → tool·place 라벨화와 줄 배치 템플릿(v9·v10, 효과 미검증) → 행동 반복 방지 규칙(v9·v10, 효과 미검증) → v10 tool·place 라벨 제거와 고정 두 칸(효과 미검증) → format 단일화, 행동 선별, 토픽 고유명사(v11, 효과 미검증).**
+
+### 2026-12-21: v11 신규 (v10 기반: format 단일화, 행동 선별, 토픽 고유명사)
+
+[scene_graph_v11](../prompts/scene_graph_v11.md)을 새로 만들었습니다. [v10](../prompts/scene_graph_v10.md)은 바꾸지 않았습니다. v11의 Context는 `format`·`topics` 두 줄이라, 같은 날 파서·직렬화·채점·평가 코드를 함께 고쳤습니다(아래 "연동 변경").
+
+**변경 이유.** v10 교사 Run `R03_v10_261211`의 Gemini 출력 31,870개 장면과 Judge(`gemini-decision-1`) 점수를 집계한 결과입니다. 집계는 일회성 스크립트로 했고 저장소에 남기지 않았습니다.
+
+| 관찰 | 수치 | 사용자 결정 |
+| --- | --- | --- |
+| format의 Judge 정밀도가 낮음 | format 0.536(highlights 0.208, other 0.163). medium은 0.855 | medium을 format으로 이름을 바꾸고 이전 format은 삭제 |
+| 구별력이 낮은 행동이 많음 | 행동 73,076개 중 34.7%가 holding·talking to·speaking·gesturing·looking at 등 33개 동사구(집계할 때 정한 목록). 행동이 있는 장면의 18.5%는 이런 행동뿐. 자세·표정형(standing, sitting 등)은 2,651개 | 필요한 행동만 남기는 장치 추가 |
+| 토픽의 고유명사 규칙이 모호함 | 대문자가 든 토픽 4,846개(5.4%). `Korean drama` 453개와 `korean drama` 320개가 따로 집계됨 | 토픽을 더 구체적으로 쓰고 고유명사를 허용(League of Legends 장면이면 그 이름을 그대로) |
+
+**줄별 의도 체크리스트.** 줄 번호는 v11 기준입니다.
+
+| 줄 | 넣을 의도 | v10 대비 |
+| --- | --- | --- |
+| 1 | 목적(추천 특징), 영어로만, 이 장면을 구별하는 것만, 세 섹션만 출력 | 유지 |
+| 4 | 프레임에 보이는 것만 쓰고 사건·대사·소리·신원을 추측하지 않음 | 유지 |
+| 5 | 화면 텍스트는 토픽의 단서. 이름은 가져와도 되지만 자막과 문장은 옮기지 않음 | 변경: "출력에 복사하지 말라"를 "자막·문장을 복사하지 말라"로 좁힘 |
+| 6 | 여러 프레임의 같은 대상은 한 엔티티 | 유지 |
+| 9 | format 값 하나(이전 medium의 값 목록) | 변경: 이름 변경, 이전 format 줄과 "One medium, one format…" 문장 삭제 |
+| 10 | 토픽의 상한(3개, 4단어), 소문자, 쓸 내용(콘텐츠 종류와 이 장면이 보여주는 것), 근거가 없으면 `none` | 변경: "subject, focus, or style"을 두 가지 내용으로 구체화, 소문자 규칙 추가 |
+| 11 | 게임·프로그램·영화·브랜드·팀·행사·장소가 확실히 식별되면 그 이름을 첫 토픽으로. 통용되는 영어 표기, 4단어 초과 허용 | 신규 |
+| 14~18 | 엔티티 상한·순서·이름·번호·속성·장소 | 유지 |
+| 21 | 행동 상한(4개), 일어난 순서, 줄 형식 | 유지 |
+| 22 | 선별 기준(이 장면을 구별하는 행동만), 제외 대상(자세, 표정, talking·looking·gesturing·holding·walking 같은 흔한 동작), 그것뿐인 장면은 가장 의미 있는 한 줄만 | 신규. v10의 "Posture and expression are not actions"를 흡수 |
+| 23~24 | 역할 칸의 값, 이름은 [Entities]와 똑같이 | 유지 |
+| 25 | 행동 표기(-ing, 4단어 이하). 예시 동작이 제외 대상과 겹치지 않아야 함 | 변경: 예시 `pointing at` → `slicing open` |
+| 26~27 | 대상 없는 행동, 함께 하는 행동은 한 번, 반복 금지, 없으면 `none` | 유지(자세·표정 문장은 22번 줄로 이동) |
+| 33~34 | 출력 틀의 Context는 `format`, `topics` 두 줄 | 변경: `medium: value` 줄 삭제 |
+| 43 | 예시는 틀만 보여줌. 필드 이름 format과 헷갈리지 않게 layout이라고 씀 | 변경: "illustrate format" → "illustrate layout" |
+| 예시 4개 | 새 규칙과 어긋나지 않아야 함: Context 두 줄, 제외 대상 행동 없음, 고유명사 토픽 시연 하나 | 변경: medium → format, 이전 format 줄 삭제. 레이싱 게임 예시를 League of Legends 예시(`League of Legends; online battle arena; dragon fight`)로 교체 |
+
+상한(topics 3개·4단어, 엔티티 6개, 속성 2개·6단어, 행동 4개), format 값 목록(이전 medium과 동일), 엔티티·행동 줄 형식은 v10과 같습니다.
+
+**길이.** VisionPsy2-850M / Gemma 4 E2B 토크나이저로 v10 981 / 974 → v11 1,000 / 990입니다.
+
+**정하지 않고 남긴 것.**
+
+- 흔한 동작뿐인 장면은 한 줄을 남기게 했습니다(`host - talking to - guest`). `none`으로 바꾸려면 22번 줄의 마지막 문장만 고치면 됩니다.
+- 영어 이름이 없는 한국어 제목을 어떻게 쓸지는 규칙이 없습니다. "usual English form"만 있어서 모델이 번역하거나 로마자로 옮길 수 있습니다.
+- 사람 이름은 11번 줄의 목록에 넣지 않았습니다. 4번 줄의 신원 추측 금지는 그대로이고, 화면에 적힌 사람 이름을 토픽에 쓰는 것은 요구하지도 금지하지도 않습니다.
+- format 값 `mixed`의 정의는 넣지 않았습니다. v10에서 교사가 gameplay라고 쓴 장면의 19%를 Judge는 mixed로 봤습니다.
+
+**연동 변경.** 저장되는 그래프에서 `medium`은 v10 이하에만 있는 선택 항목이 됐습니다. v11 그래프는 `format, topics, entities, actions`이고, `format`에 이전 medium의 값이 들어갑니다. v10 이하의 그래프와 출력은 이전과 같이 읽습니다.
+
+| 파일 | 이전 | 현재 |
+| --- | --- | --- |
+| `src/extraction/semantic_graph/parser.py` | Context에 `medium`·`format`·`topics`가 모두 있어야 함 | `format`·`topics`는 필수, `medium`은 있으면 읽음. 파서 버전 `graph-text/v25` → `v26` |
+| `src/extraction/structured_output.py`, `schema.py` | 그래프에 `medium` 필수 | `medium` 선택. 스키마 버전 `scene-graph/v8` → `v9` |
+| `src/extraction/semantic_graph/serialize.py` | `medium:`과 `format:` 줄을 항상 씀 | 그래프에 있는 라벨만 씀. v11 프롬프트의 `prompt_form`은 `name_fixed` |
+| `src/scoring/claims.py`, `questions.py` | `medium`과 `format` 주장을 항상 만듦 | 그래프의 라벨만 주장으로 만듦. v11의 `format` 주장에는 `"values": "medium"`이 붙고, Judge에게는 v10의 medium과 같은 질문(같은 값 목록)을 물음 |
+| `src/evaluation/agreement.py`, `steps.py` | `medium`·`format` 일치를 고정된 열로 계산 | 교사 그래프에 있는 라벨만 계산. v11 Run의 보고서에는 `format 일치`와 `format 정확도`만 나옴 |
+
+- **v10 이하 출력의 동작 변화 하나.** `medium` 줄이 빠지고 `format`·`topics`만 있는 출력은 이전에는 `PARSE_FAILED`였지만 이제 v11 형태로 읽힙니다. 파서는 프롬프트 버전을 모르기 때문입니다. 그런 그래프의 `format` 값(예: `demonstration`)은 medium 목록에 없으므로 Judge 점수는 0이 됩니다.
+- **기존 Run.** 파서·스키마 버전은 Run을 처음 만들 때만 `generation_identity.json`에 기록하고 재개를 막지 않으므로, `R03_v10_261211` 같은 기존 Run은 그대로 쓸 수 있습니다.
+- **LoRA 데이터.** 교사와 다른 프롬프트로 데이터를 만드는 것은 이전처럼 막혀 있습니다. `allow_prompt_mismatch`로 v10 교사 그래프를 v11 프롬프트에 붙이면 정답에 `medium:` 줄이 그대로 들어가므로 쓰면 안 됩니다.
+- README의 `scene_graph` 필드 설명과 파서 설명에 v11 형태를 적었습니다.
+
+**검증한 것.**
+
+- v11 예시 4개가 `native`로 파싱되고 `prompt_form`이 `name_fixed`를 반환합니다. 다시 직렬화하면 예시 원문과 글자 단위로 같습니다(`tests/test_parser.py`, `tests/test_scoring.py`).
+- `format`이 없거나 `medium`·`topics`만 있는 Context는 `PARSE_FAILED`입니다.
+- v11 그래프의 `format` 주장은 medium 질문으로 나가고, medium 목록에 없는 값은 질문 없이 0점입니다.
+- 평가 보고서를 v10 형태와 v11 형태의 그래프로 각각 끝까지 만들어 라벨 열과 오답 표를 확인했습니다(임시 폴더, 가짜 인코더).
+- `R03_v10_261211`의 Gemini 장면 1,298개(영상 40개)에서 바뀐 코드가 만든 주장이 저장된 채점 행과 같고, ID 형식으로 직렬화했다가 다시 파싱하면 같은 그래프가 나옵니다.
+- `vc_cloud`에서 전체 테스트 153개가 통과했고(1개 skip) `ruff check src tests`가 통과했습니다.
+
+**미검증.** v11으로 생성한 Run은 없습니다. 추출·채점·평가·LoRA 데이터 생성을 실제 Run으로 돌려 보지 않았습니다. 행동 선별 규칙이 흔한 동작을 얼마나 줄이는지, 필요한 행동까지 지우는지, 고유명사 토픽이 얼마나 정확한지, Judge 점수와 d3-mini 점수가 어떻게 바뀌는지는 측정하지 않았습니다. v10에서 Judge 정밀도는 흔한 동작이 가장 높았으므로(약 0.92) 행동 점수는 내려갈 수 있습니다.
 
 ### 2026-12-11: v9_short·v10의 LoRA 정답을 고정 두 칸 형식으로 직렬화
 

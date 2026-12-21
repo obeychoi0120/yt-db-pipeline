@@ -180,7 +180,7 @@ artifacts/runs/<RUN_ID>/lora/<학생>/v<N>-<시각>/checkpoint-*   # train_lora.
 artifacts/runs/<RUN_ID>/reports/*.md
 ```
 
-장면 행은 `content_id, scene_idx, tokens, warning, scene_graph`입니다. `scene_graph`는 `medium, format, topics, entities[{id,name,attributes}], actions[{actor,action,target,tool,place}]`이고, 파싱에 실패하면 원문 텍스트가 `PARSE_FAILED` 태그와 함께 들어갑니다.
+장면 행은 `content_id, scene_idx, tokens, warning, scene_graph`입니다. `scene_graph`는 `medium, format, topics, entities[{id,name,attributes}], actions[{actor,action,target,tool,place}]`입니다. v11 프롬프트부터는 `medium`이 없고 `format`에 이전 medium의 값(`live_action` 등)이 들어갑니다. 파싱에 실패하면 원문 텍스트가 `PARSE_FAILED` 태그와 함께 들어갑니다.
 
 IAB 라벨 행은 `content_id, scene_idx, iab_id, iab_name, iab_path, confidence, tiers[{tier,id,name,confidence,top}]`입니다. `iab_id`는 분류표의 Unique ID, `iab_path`는 Tier 1부터의 이름, `confidence`는 마지막으로 고른 Tier의 확률, `top`은 그 Tier에서 확률이 높은 3개입니다. 하위 항목이 없다는 답으로 멈췄으면 그 확률이 `stop_confidence`에 들어가고, 실패한 장면은 `error`만 가집니다.
 
@@ -309,7 +309,7 @@ actor_1 - plating - target_1; none; unknown
 
 ## 프롬프트
 
-파서는 [scene_graph_v8_2.md](prompts/scene_graph_v8_2.md)(ID 형식)와 [scene_graph_v9_base.md](prompts/scene_graph_v9_base.md)(이름 형식)를 기준으로 합니다. 프롬프트를 바꾸면 [prompts/update_note.md](prompts/update_note.md)를 함께 갱신합니다. 학습과 추론은 같은 프롬프트와 같은 이미지 입력(모델별 `image_resolution`, Gemma는 `max_soft_tokens`도)을 써야 하므로, `build-dataset`은 교사 추출에 쓴 프롬프트와 다르면 중단합니다. LoRA 정답은 그 프롬프트의 예시와 같은 형식으로 씁니다(v8_2는 ID, v9_base는 `; tool: …; place: …` 라벨, v9_short·v10은 라벨 없는 고정 두 칸 `; tool; place`).
+파서는 [scene_graph_v8_2.md](prompts/scene_graph_v8_2.md)(ID 형식)와 [scene_graph_v9_base.md](prompts/scene_graph_v9_base.md)(이름 형식)를 기준으로 합니다. Context는 `format`·`topics` 두 줄(v11)과 그 앞에 `medium` 줄이 있는 세 줄(v10 이하)을 모두 읽습니다. 프롬프트를 바꾸면 [prompts/update_note.md](prompts/update_note.md)를 함께 갱신합니다. 학습과 추론은 같은 프롬프트와 같은 이미지 입력(모델별 `image_resolution`, Gemma는 `max_soft_tokens`도)을 써야 하므로, `build-dataset`은 교사 추출에 쓴 프롬프트와 다르면 중단합니다. LoRA 정답은 그 프롬프트의 예시와 같은 형식으로 씁니다(v8_2는 ID, v9_base는 `; tool: …; place: …` 라벨, v9_short·v10은 라벨 없는 고정 두 칸 `; tool; place`).
 
 ## 테스트
 

@@ -7,11 +7,11 @@ from copy import deepcopy
 from extraction.graph_warnings import PARSE_FAILED
 
 
-def _object(properties):
+def _object(properties, optional=()):
     return {
         "type": "object",
         "properties": properties,
-        "required": list(properties),
+        "required": [name for name in properties if name not in optional],
         "additionalProperties": False,
     }
 
@@ -22,6 +22,8 @@ def _array(items):
 
 STRING = {"type": "string", "minLength": 1}
 REFERENCE = {"type": ["string", "null"], "minLength": 1}
+# Context labels: through v10 a graph has medium and a presentation format. From v11 it has
+# format alone, and format then holds a medium value (scoring.claims.label_options).
 GRAPH_JSON_SCHEMA = _object(
     {
         "medium": STRING,
@@ -47,7 +49,8 @@ GRAPH_JSON_SCHEMA = _object(
                 },
             )
         ),
-    }
+    },
+    optional=("medium",),
 )
 
 

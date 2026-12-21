@@ -27,17 +27,32 @@ def prompt_examples(name):
 
 
 @pytest.mark.parametrize(
-    ("name", "count"),
-    [("scene_graph_v8_2.md", 3), ("scene_graph_v9_base.md", 3), ("scene_graph_v10.md", 4)],
+    ("name", "count", "labels"),
+    [("scene_graph_v8_2.md", 3, {"medium", "format"}),
+     ("scene_graph_v9_base.md", 3, {"medium", "format"}),
+     ("scene_graph_v10.md", 4, {"medium", "format"}),
+     ("scene_graph_v11.md", 4, {"format"})],
 )
-def test_prompt_examples_parse_natively(name, count):
+def test_prompt_examples_parse_natively(name, count, labels):
     graphs = prompt_examples(name)
     assert len(graphs) == count
     for text in graphs:
         parsed = parse_or_repair_graph(text)
         assert parsed.error is None, (text, parsed.error)
         assert parsed.parse_mode == "native", text
-        assert set(parsed.graph) == {"medium", "format", "topics", "entities", "actions"}
+        assert set(parsed.graph) == labels | {"topics", "entities", "actions"}
+
+
+def test_context_needs_format_and_topics_and_takes_medium_only_before_v11():
+    body = "[Entities]\nchampion\n[Actions]\nchampion - attacking - none; none; unknown"
+    parsed = parse_or_repair_graph(f"[Context]\nformat: gameplay\ntopics: League of Legends\n{body}")
+    assert parsed.parse_mode == "native"
+    assert parsed.graph["format"] == "gameplay" and "medium" not in parsed.graph
+    assert parsed.graph["topics"] == ["League of Legends"]
+    for context in ("medium: gameplay\ntopics: dragon fight", "format: gameplay",
+                    "format: gameplay\nformat: gameplay\ntopics: dragon fight"):
+        failed = parse_or_repair_graph(f"[Context]\n{context}\n{body}")
+        assert failed.graph is None and failed.warning == ("PARSE_FAILED",)
 
 
 def test_id_form_roles_reference_declared_ids():

@@ -2,21 +2,18 @@ from __future__ import annotations
 
 from artifact_io import atomic_write_json, read_json
 from evaluation.agreement import (
-    LABELS, OUTSIDE, compare_graphs, empty_agreement, label_metrics, link_f1,
+    OUTSIDE, compare_graphs, empty_agreement, label_metrics, link_f1,
 )
 from extraction.step_support import visual_rows
 from pipeline_logging import log_step_start
-from scoring.claims import FORMATS, MEDIA
+from scoring.claims import label_options
 from scoring.report import (
     COLUMN_LABELS, COLUMNS, bootstrap_interval, judge_label, model_summary, video_means,
 )
 from scoring.steps import usable_scenes
 
 DEFAULTS = {"match_threshold": 0.8}
-ALLOWED = {"medium": MEDIA, "format": FORMATS}
 FIELDS = (
-    ("medium", "medium 일치", lambda r: r["medium"]),
-    ("format", "format 일치", lambda r: r["format"]),
     ("topics_f1", "topics F1", lambda r: r["topics"]["f1"]),
     ("entities_f1", "Entity F1", lambda r: r["entities"]["f1"]),
     ("actions_f1", "Action F1", lambda r: r["actions"]["f1"]),
@@ -48,29 +45,39 @@ def _number(value):
     return "–" if value is None else f"{value:.3f}"
 
 
-def label_section(teacher, students, agreement, *, confusions=5) -> list[str]:
-    """medium·format accuracy against the teacher, scene by scene, with per-label scores."""
+def label_fields(allowed) -> tuple:
+    """Agreement columns of the Context labels the teacher's graphs have."""
+    return tuple((label, f"{label} 일치", lambda r, label=label: r.get(label))
+                 for label in allowed)
+
+
+def label_section(teacher, students, agreement, allowed, *, confusions=5) -> list[str]:
+    """Label accuracy against the teacher, scene by scene, with per-label scores.
+
+    ``allowed`` maps each Context label of the teacher's graphs to its listed values.
+    """
+    labels = tuple(allowed)
     lines = [
-        "## medium·format 정확도", "",
+        f"## {'·'.join(labels)} 정확도", "",
         "교사의 값을 정답으로 본 장면 단위 값입니다. 학생 그래프가 없는 장면은 오답으로 셉니다. "
         "정확도는 값이 그대로 같은 비율입니다. 값별 F1과 macro-F1은 프롬프트 목록의 값으로 계산하며, "
         f"목록에 없는 값은 `{OUTSIDE}` 한 줄로 묶고 macro-F1에서 뺍니다.", "",
-        "| 모델 | 장면 | " + " | ".join(f"{f} 정확도 | {f} macro-F1" for f in LABELS) + " |",
-        "| --- | --- | " + " | ".join("--- | ---" for _ in LABELS) + " |",
+        "| 모델 | 장면 | " + " | ".join(f"{f} 정확도 | {f} macro-F1" for f in labels) + " |",
+        "| --- | --- | " + " | ".join("--- | ---" for _ in labels) + " |",
     ]
     for model in students:
         items = agreement[model]["labels"]
-        lines.append(f"| {model} | {items[LABELS[0]]['scenes']} | " + " | ".join(
-            f"{_number(items[f]['accuracy'])} | {_number(items[f]['macro_f1'])}" for f in LABELS
+        lines.append(f"| {model} | {items[labels[0]]['scenes']} | " + " | ".join(
+            f"{_number(items[f]['accuracy'])} | {_number(items[f]['macro_f1'])}" for f in labels
         ) + " |")
     lines.append("")
-    for field in LABELS:
+    for field in labels:
         lines += [f"### {field} 값별 F1", "",
                   "| 값 | 교사 장면 | " + " | ".join(students) + " |",
                   "| --- | --- | " + " | ".join("---" for _ in students) + " |"]
         used = {label for model in [teacher, *students]
                 for label in agreement[model]["labels"][field]["labels"]}
-        names = [label for label in ALLOWED[field] if label in used]
+        names = [label for label in allowed[field] if label in used]
         names += [OUTSIDE] if OUTSIDE in used else []
         reference = agreement[teacher]["labels"][field]["labels"]
         for label in names:
@@ -105,8 +112,18 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
     visuals = visual_rows(context, split=split, limit=limit)
     models = [teacher, *students]
     agreement = {}
+    # One prompt wrote all of the teacher's graphs, so the first one tells its Context labels.
+    allowed = None
+    for visual in visuals:
+        reference, _ = usable_scenes(context.scene_dir(teacher) / f"{visual['content_id']}.jsonl")
+        if reference:
+            allowed = label_options(next(iter(reference.values())))
+            break
+    if allowed is None:
+        raise RuntimeError(f"no teacher scenes to compare for {teacher}")
+    fields = (*label_fields(allowed), *FIELDS)
     for student in models:  # the teacher against itself checks the measure (must be 1)
-        rows, labels = [], {field: [] for field in LABELS}
+        rows, labels = [], {field: [] for field in allowed}
         for visual in visuals:
             cid = visual["content_id"]
             reference, _ = usable_scenes(context.scene_dir(teacher) / f"{cid}.jsonl")
@@ -115,19 +132,19 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
                 row = (compare_graphs(graphs[scene_idx], graph, encoder.encode, threshold=threshold)
                        if scene_idx in graphs else empty_agreement(graph))
                 rows.append({"content_id": cid, "scene_idx": scene_idx, **row})
-                for field in LABELS:
-                    labels[field].append((graph[field], graphs[scene_idx][field]
+                for field in allowed:
+                    labels[field].append((graph[field], graphs[scene_idx].get(field)
                                           if scene_idx in graphs else None))
         if not rows:
             raise RuntimeError(f"no teacher scenes to compare for {teacher}")
         agreement[student] = {
             "scenes": len(rows), "missing": sum(bool(row.get("missing")) for row in rows),
             "fields": {key: bootstrap_interval(video_means(rows, value).values())
-                       for key, _, value in (*FIELDS, *ROLE_FIELDS)},
+                       for key, _, value in (*fields, *ROLE_FIELDS)},
             "links": {role: {key: sum(row[role][key] for row in rows)
                              for key in ("matched", "student", "teacher")}
                       for role in ("target", "tool", "place")},
-            "labels": {field: label_metrics(pairs, ALLOWED[field]) for field, pairs in labels.items()},
+            "labels": {field: label_metrics(pairs, allowed[field]) for field, pairs in labels.items()},
         }
     lines = [
         f"# LoRA 평가 보고서 ({context.run_id})", "",
@@ -140,13 +157,13 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
         "Action F1은 행동 문구만 맞춘 값이고, Action-Actor F1은 actor 엔티티까지 서로 짝이어야 "
         "맞은 것으로 셉니다. Role F1은 target·tool·place 연결을 합친 값으로, 행동 문구가 맞고 "
         "그 역할의 엔티티가 서로 짝일 때만 맞은 것으로 셉니다.", "",
-        "| 모델 | 장면 | 그래프 없음 | " + " | ".join(label for _, label, _ in FIELDS) + " |",
-        "| --- | --- | --- | " + " | ".join("---" for _ in FIELDS) + " |",
+        "| 모델 | 장면 | 그래프 없음 | " + " | ".join(label for _, label, _ in fields) + " |",
+        "| --- | --- | --- | " + " | ".join("---" for _ in fields) + " |",
     ]
     for model in models:
         item = agreement[model]
         lines.append(f"| {model} | {item['scenes']} | {item['missing']} | "
-                     + " | ".join(_cell(item["fields"][key]) for key, _, _ in FIELDS) + " |")
+                     + " | ".join(_cell(item["fields"][key]) for key, _, _ in fields) + " |")
     lines += ["", f"`{teacher}` 행은 교사를 자기 자신과 비교한 값으로, 측정이 맞게 동작하면 모두 1입니다.", "",
               "### 역할별 F1", "",
               "역할 연결 하나(행동과 그 target, tool, place)를 단위로 본 값입니다. 교사와 학생 "
@@ -164,7 +181,7 @@ def compare(context, *, teacher, students, split=None, limit=None, encoder=None)
                          f"{count['matched']} / {count['student']} / {count['teacher']}")
         lines.append(f"| {model} | " + " | ".join(cells) + " |")
     lines.append("")
-    lines += label_section(teacher, students, agreement)
+    lines += label_section(teacher, students, agreement, allowed)
     lines += ["## 형식 건전성", "",
               "| 모델 | 전체 | 성공 | 반복 중단 | 파싱 실패 | 토큰 한도 | 오류 |",
               "| --- | --- | --- | --- | --- | --- | --- |"]

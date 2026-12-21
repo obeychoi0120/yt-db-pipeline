@@ -27,6 +27,7 @@ ID_GRAPH = parse_or_repair_graph(
 @pytest.mark.parametrize("name,form", [
     ("scene_graph_v8_2.md", "id"), ("scene_graph_v9_base.md", "name"),
     ("scene_graph_v9_short.md", "name_fixed"), ("scene_graph_v10.md", "name_fixed"),
+    ("scene_graph_v11.md", "name_fixed"),
 ])
 def test_serialized_examples_parse_back_to_the_same_graph(name, form):
     assert prompt_form((PROMPTS / name).read_text(encoding="utf-8")) == form
@@ -62,6 +63,26 @@ def test_attributes_fold_into_entities_and_roles_are_claims_of_their_action():
         "actor": "woman (striped apron)", "action": "slicing thinly", "parent": "action:0"}
     assert claims["role:1:target"]["value"] == "salmon fillet (raw)"
     assert claims["role:1:target"]["parent"] == "action:1"
+
+
+def test_format_alone_is_checked_as_the_medium():
+    # From v11 the Context has format alone, and it holds a medium value.
+    graph = {key: value for key, value in ID_GRAPH.items() if key != "medium"}
+    graph["format"] = "live_action"
+    claims = {claim["id"]: claim for claim in graph_claims(graph)}
+    assert "medium" not in claims
+    assert claims["format"] == {"id": "format", "unit": "context", "kind": "format",
+                                "value": "live_action", "values": "medium"}
+    asked = question(claims["format"])
+    assert asked["instructions"] == "What is the medium of this segment?"
+    assert "live_action" in asked["criteria"] and "demonstration" not in asked["criteria"]
+    assert question({**claims["format"], "value": "demonstration"}) is None
+    # Through v10 format is the presentation format, asked with its own list.
+    old = {claim["id"]: claim for claim in graph_claims(ID_GRAPH)}
+    assert "values" not in old["format"]
+    assert "demonstration" in question(old["format"])["criteria"]
+    assert serialize_graph(graph, "id").splitlines()[:3] == [
+        "[Context]", "format: live_action", "topics: salmon sashimi; knife work"]
 
 
 def test_questions_and_scores():
@@ -246,6 +267,53 @@ def test_agreement_is_one_for_identical_graphs_and_zero_when_missing():
     assert empty_agreement(ID_GRAPH)["entities"]["recall"] == 0.0
     bare = empty_agreement({**ID_GRAPH, "entities": [], "actions": [], "topics": []})
     assert bare["entities"]["f1"] == bare["actions"]["f1"] == bare["topics"]["f1"] == 0.0
+    # A v11 graph has format alone; the labels compared are the teacher's.
+    new = {key: value for key, value in ID_GRAPH.items() if key != "medium"}
+    alone = compare_graphs(new, new, encode, threshold=0.8)
+    assert alone["format"] == 1.0 and "medium" not in alone
+    assert "medium" not in empty_agreement(new) and empty_agreement(new)["format"] == 0.0
+    assert compare_graphs(new, ID_GRAPH, encode, threshold=0.8)["medium"] == 0.0
+
+
+@pytest.mark.parametrize("labels", [("medium", "format"), ("format",)])
+def test_agreement_report_follows_the_labels_of_the_teacher_graphs(tmp_path, monkeypatch, labels):
+    from types import SimpleNamespace
+
+    from evaluation import steps
+
+    teacher = {key: value for key, value in ID_GRAPH.items() if key in labels or key not in
+               ("medium", "format")}
+    if labels == ("format",):
+        teacher["format"] = "live_action"  # from v11 format holds a medium value
+    student = {**teacher, "format": "gameplay"}
+    for model, graph in (("teacher", teacher), ("student", student)):
+        (tmp_path / model).mkdir()
+        (tmp_path / model / "v1.jsonl").write_text(
+            json.dumps({"content_id": "v1", "scene_idx": 0, "warning": [], "scene_graph": graph})
+            + "\n", encoding="utf-8")
+    context = SimpleNamespace(config={}, run_id="R", reports_dir=tmp_path / "reports",
+                              scene_dir=lambda model: tmp_path / model)
+    monkeypatch.setattr(steps, "visual_rows", lambda *a, **k: [{"content_id": "v1"}])
+    monkeypatch.setattr(steps, "log_step_start", lambda *a, **k: None)
+    monkeypatch.setattr(steps, "model_summary", lambda *a, **k: (_ for _ in ()).throw(RuntimeError()))
+
+    class Encoder:
+        def encode(self, texts):
+            vectors = np.zeros((len(texts), 64), dtype=np.float32)
+            for row, text in enumerate(texts):
+                vectors[row, hash(text) % 64] = 1.0
+            return vectors
+
+    result = steps.compare(context, teacher="teacher", students=["student"], encoder=Encoder())
+    fields = result["agreement"]["student"]["fields"]
+    assert {key for key in fields if key in ("medium", "format")} == set(labels)
+    assert fields["format"]["mean"] == 0.0
+    assert set(result["agreement"]["student"]["labels"]) == set(labels)
+    report = (tmp_path / "reports" / "evaluation_teacher__student.md").read_text(encoding="utf-8")
+    assert f"## {'·'.join(labels)} 정확도" in report
+    assert ("medium 일치" in report) == ("medium" in labels)
+    wrong = "demonstration → gameplay 1" if "medium" in labels else "live_action → gameplay 1"
+    assert wrong in report
 
 
 def test_label_metrics_counts_missing_scenes_as_wrong():

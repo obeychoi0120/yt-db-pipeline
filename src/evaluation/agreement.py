@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from scoring.claims import label_options
+
 ROLES = ("actor", "target", "tool", "place")
 LINKS = ("target", "tool", "place")
 EMPTY = (None, "unknown")
@@ -85,10 +87,9 @@ def _sum_prf(items) -> dict:
 
 def compare_graphs(student: dict, teacher: dict, encode, *, threshold: float) -> dict:
     """Agreement of one student graph with the teacher graph of the same scene."""
-    result = {
-        "medium": float(student["medium"] == teacher["medium"]),
-        "format": float(student["format"] == teacher["format"]),
-    }
+    # The teacher's labels: medium and format through v10, format alone from v11.
+    result = {label: float(student.get(label) == teacher[label])
+              for label in label_options(teacher)}
     topics = _pairs(encode, student["topics"], teacher["topics"], threshold)
     result["topics"] = _prf(len(topics), len(student["topics"]), len(teacher["topics"]))
     entities = _pairs(
@@ -137,7 +138,7 @@ def empty_agreement(teacher: dict) -> dict:
     links = {role: zero(sum(action[role] not in EMPTY for action in teacher["actions"]))
              for role in LINKS}
     return {
-        "medium": 0.0, "format": 0.0,
+        **{label: 0.0 for label in label_options(teacher)},
         "topics": zero(len(teacher["topics"])), "entities": zero(len(teacher["entities"])),
         "actions": zero(len(teacher["actions"])), "roles": {"agreement": None, "links": 0},
         "action_actor": zero(len(teacher["actions"])), **links,
@@ -152,7 +153,6 @@ def link_f1(item: dict) -> float | None:
     return item["f1"] if item["student"] or item["teacher"] else None
 
 
-LABELS = ("medium", "format")
 MISSING = "(none)"
 OUTSIDE = "(목록 밖)"
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 from extraction.structured_output import OutputValidationError, validate_graph_structure
 
-GRAPH_SCHEMA_VERSION = "scene-graph/v8"
+GRAPH_SCHEMA_VERSION = "scene-graph/v9"
 
 
 def graph_semantic_warnings(graph):
