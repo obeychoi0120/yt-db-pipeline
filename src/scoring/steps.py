@@ -18,6 +18,8 @@ from visual_sampling import timestamp_stem
 SCORING_VERSION = "d3-claims/v3"
 DEFAULTS = {
     "batch_size": 8, "foil_seed": 42, "foil_entities": 1, "foil_actions": 0,
+    # judge-recall leaves entities and actions below this distinctiveness out of the reference
+    "distinct_threshold": 0.5,
     # --d3-server only: the model name sent to the server and the requests kept in flight
     "server_model": "vllm-sr/d3-mini", "server_concurrency": 32,
 }
@@ -67,7 +69,8 @@ def keyframe_paths(visual: dict) -> dict[int, list[str]]:
     }
 
 
-CLAIM_FIELDS = ("id", "unit", "kind", "value", "attributes", "actor", "action", "parent")
+CLAIM_FIELDS = ("id", "unit", "kind", "value", "values", "attributes", "actor", "action",
+                "target", "parent")
 SCORE_FIELDS = ("p", "abstain", "judge_choice", "effective", "note")
 IDENTITY_KEYS = ("version", "judge", "state", "foils")
 

@@ -85,6 +85,107 @@ def test_format_alone_is_checked_as_the_medium():
         "[Context]", "format: live_action", "topics: salmon sashimi; knife work"]
 
 
+def test_v11_graphs_get_distinctiveness_claims_scored_apart():
+    graph = {key: value for key, value in ID_GRAPH.items() if key != "medium"}
+    claims = {claim["id"]: claim for claim in graph_claims(graph)}
+    old = {claim["id"] for claim in graph_claims(ID_GRAPH)}
+    # Graphs written before v11 keep exactly the claims they had.
+    assert not any(claim_id.startswith("distinct:") for claim_id in old)
+    assert set(claims) - old == {
+        "distinct:entity:actor_1", "distinct:entity:target_1", "distinct:entity:tool_1",
+        "distinct:action:0", "distinct:action:1"}
+    entity, action = claims["distinct:entity:actor_1"], claims["distinct:action:0"]
+    assert entity == {"id": "distinct:entity:actor_1", "unit": "entity_distinct",
+                      "kind": "distinct_entity", "value": "woman", "attributes": ["striped apron"]}
+    assert action == {"id": "distinct:action:0", "unit": "action_distinct",
+                      "kind": "distinct_action", "value": "slicing thinly",
+                      "actor": "woman (striped apron)", "target": "salmon fillet (raw)"}
+    asked = question(entity)
+    assert asked["instructions"].endswith("such as a wall, floor or table: woman (striped apron)?")
+    assert set(asked["criteria"]) == {"distinctive", "background"}
+    asked = question(action)
+    assert asked["instructions"].endswith(
+        "Actor: woman (striped apron)\nAction: \"slicing thinly\"\nTarget: salmon fillet (raw)")
+    assert set(asked["criteria"]) == {"distinctive", "routine"}
+    routine = {"type": "choice", "choice": "routine",
+               "probabilities": {"distinctive": 0.2, "routine": 0.8}}
+    assert claim_score(action, routine) == {"p": 0.2, "judge_choice": "routine"}
+    # Distinctiveness is a unit of its own: the Entity and Action scores do not move.
+    shown = {"type": "choice", "choice": "supported",
+             "probabilities": {"supported": 1.0, "contradicted": 0.0, "cannot_tell": 0.0}}
+    scored = []
+    for claim in claims.values():
+        answer = routine if claim["kind"].startswith("distinct_") else shown
+        if claim["unit"] == "context":
+            answer = {"type": "score", "score": 2.0}
+            if claim["kind"] == "format":
+                answer = {"type": "choice", "choice": claim["value"],
+                          "probabilities": {claim["value"]: 1.0}}
+        scored.append({**claim, **claim_score(claim, answer)})
+    scores = unit_scores(scored)
+    assert scores["entity"]["score"] == scores["action"]["score"] == 1.0
+    assert scores["entity_distinct"] == {"score": pytest.approx(0.2), "claims": 3}
+    assert scores["action_distinct"] == {"score": pytest.approx(0.2), "claims": 2}
+
+
+def test_recall_reference_leaves_out_routine_entities_and_actions(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from scoring import coverage as module
+
+    def claim(claim_id, kind, value, effective=0.9, **extra):
+        return {"id": claim_id, "kind": kind, "value": value, "effective": effective, **extra}
+
+    def distinct(claim_id, p):
+        return {"id": f"distinct:{claim_id}", "kind": "distinct", "value": "", "p": p, "effective": p}
+
+    rows = {
+        # scored as a v11 graph: the routine action and the background entity are dropped
+        "new": [claim("entity:e1", "entity", "chef"), claim("entity:e2", "entity", "wall"),
+                claim("action:0", "action", "slicing", actor="chef"),
+                claim("action:1", "action", "talking", actor="chef"),
+                claim("topic:0", "topic", "sushi"),
+                distinct("entity:e1", 0.9), distinct("entity:e2", 0.1),
+                distinct("action:0", 0.8), distinct("action:1", 0.2)],
+        # scored before v11: no distinctiveness claims, so everything stays
+        "old": [claim("action:0", "action", "standing", actor="man")],
+    }
+    for model, claims in rows.items():
+        for folder in ("graphs", "scores"):
+            (tmp_path / folder / model).mkdir(parents=True)
+        (tmp_path / "graphs" / model / "v1.jsonl").write_text(json.dumps(
+            {"content_id": "v1", "scene_idx": 0, "warning": [], "scene_graph": ID_GRAPH}) + "\n")
+        (tmp_path / "scores" / model / "v1.jsonl").write_text(json.dumps(
+            {"content_id": "v1", "scene_idx": 0, "claims": claims}) + "\n")
+    context = SimpleNamespace(
+        config={}, run_root=tmp_path, scene_dir=lambda m: tmp_path / "graphs" / m,
+        scoring_dir=lambda m: tmp_path / "scores" / m)
+
+    class Pool:
+        def run(self, tasks, receive):
+            for task in tasks:
+                receive({"task_id": task["task_id"], "answers": {
+                    key: {"probabilities": {"covered": 1.0}} for key in task["questions"]}})
+
+    @contextmanager
+    def open_judge(*args, **kwargs):
+        yield Pool()
+
+    monkeypatch.setattr(module, "visual_rows", lambda *a, **k: [{"content_id": "v1"}])
+    monkeypatch.setattr(module, "log_step_start", lambda *a, **k: None)
+    monkeypatch.setattr(module, "judge_name", lambda *a, **k: "fake")
+    monkeypatch.setattr(module, "judge_backend", lambda **k: "fake")
+    monkeypatch.setattr(module, "open_judge", open_judge)
+    assert module.coverage(context, targets=["new", "old"], judge="gemini") == {"failure_count": 0}
+    stored = json.loads((tmp_path / "scoring" / "coverage" / "new" / "v1.jsonl").read_text())
+    assert sorted(item["text"] for item in stored["items"]) == [
+        "the action: chef slicing", "the action: man standing", "the entity: chef",
+        "the topic: sushi"]
+    summary = json.loads((tmp_path / "scoring" / "coverage" / "summary.json").read_text())
+    assert summary["distinct_threshold"] == 0.5 and summary["recall"]["old"]["mean"] == 1.0
+
+
 def test_questions_and_scores():
     by_id = {claim["id"]: claim for claim in graph_claims(ID_GRAPH)}
     assert question(by_id["entity:actor_1"])["instructions"] == (
@@ -146,8 +247,9 @@ def test_report_shows_roles_one_by_one():
     from scoring.report import claim_text, scene_score, score_header
 
     assert score_header("모델") == [
-        "| 모델 | Context | Entity | Action-Actor | Role | Target | Tool | Place |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        "| 모델 | Context | Entity | Action-Actor | Role | Target | Tool | Place | "
+        "Entity-Distinct | Action-Distinct |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     scene = {"scores": {"role": {"score": 0.5}}, "claims": [
         {"unit": "role", "kind": "target", "effective": 0.2},
         {"unit": "role", "kind": "target", "effective": 0.6},

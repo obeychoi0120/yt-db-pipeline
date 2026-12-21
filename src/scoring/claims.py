@@ -5,6 +5,10 @@ Entity (one claim per entity, its attributes included), Action (one claim per ac
 actor doing it) and Role (one claim per target, tool or place an action names). A claim
 counts for no more than its parent: an action's parent is its actor, a role's is its action.
 Roles are claims of their own so that a wrong target does not hide a right action.
+
+A v11 graph (format alone, no medium) also gets one distinctiveness claim per entity and per
+action: whether it sets the segment apart or is found in almost any video. These are units of
+their own, so they never change the Entity and Action scores.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ FORMATS = {
 }
 ROLES = ("target", "tool", "place")
 UNITS = ("context", "entity", "action", "role")
+# Scored beside the units above, for v11 graphs only.
+EXTRA_UNITS = ("entity_distinct", "action_distinct")
 
 
 def label_options(graph: dict) -> dict[str, dict]:
@@ -84,6 +90,21 @@ def graph_claims(graph: dict) -> list[dict]:
                 "id": f"role:{index}:{role}", "unit": "role", "kind": role,
                 "value": describe(entities[action[role]]), "actor": actor_text,
                 "action": action["action"], "parent": f"action:{index}",
+            })
+    if "medium" not in graph:  # v11: the prompt keeps only what sets the segment apart
+        for entity in graph["entities"]:
+            claims.append({
+                "id": f"distinct:entity:{entity['id']}", "unit": "entity_distinct",
+                "kind": "distinct_entity", "value": entity["name"],
+                "attributes": list(entity["attributes"]),
+            })
+        for index, action in enumerate(graph["actions"]):
+            actor, target = entities.get(action["actor"]), entities.get(action["target"])
+            claims.append({
+                "id": f"distinct:action:{index}", "unit": "action_distinct",
+                "kind": "distinct_action", "value": action["action"],
+                "actor": describe(actor) if actor else None,
+                **({"target": describe(target)} if target else {}),
             })
     return claims
 

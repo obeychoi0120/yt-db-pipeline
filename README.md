@@ -296,6 +296,17 @@ actor_1 - plating - target_1; none; unknown
 
 `action:0`의 place는 `unknown`, `action:1`의 tool은 `none`, place는 `unknown`이라 그 역할 질문은 없습니다.
 
+### 구별성 질문 (v11 그래프만)
+
+`medium`이 없는 v11 그래프에는 엔티티와 행동마다 질문이 하나씩 더 붙습니다. 화면에 보이는지와 따로 묻고 Entity·Action 점수에 곱하지 않으며, 보고서의 `Entity-Distinct`, `Action-Distinct` 열이 됩니다.
+
+| 주장 ID | 질문 | 선택지 |
+| --- | --- | --- |
+| `distinct:entity:actor_1` | `Does this take part in what happens or set this segment apart, or is it a background item seen in almost any video, such as a wall, floor or table: woman (striped apron)?` | `distinctive` / `background` |
+| `distinct:action:0` | `Does this action tell what this segment is about, or is it a routine act seen in almost any video, such as talking, looking, gesturing, holding or walking?`<br>`Actor: woman (striped apron)`<br>`Action: "slicing thinly"`<br>`Target: salmon fillet (raw)` | `distinctive` / `routine` |
+
+점수는 `distinctive` 확률입니다. `judge-recall`은 이 점수가 `scoring.distinct_threshold`(기본 0.5) 미만인 엔티티와 행동을 기준에서 뺍니다.
+
 ### 재현율 질문 (`scoring judge-recall`)
 
 재현율은 키프레임을 쓰지 않습니다. 대상 모델의 그래프를 텍스트로 상태에 넣고, 기준 항목마다 질문합니다.

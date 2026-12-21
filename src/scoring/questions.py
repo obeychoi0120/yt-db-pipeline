@@ -20,6 +20,16 @@ ROLE_QUESTIONS = {
 }
 assert tuple(ROLE_QUESTIONS) == ROLES
 CENTRALITY = ["Not shown in the segment", "Shown but incidental", "A main subject of the segment"]
+# Distinctiveness (v11): the first option of each is the one a claim's score is the probability of.
+DISTINCT = "distinctive"
+DISTINCT_ENTITY = {
+    DISTINCT: "It takes part in what happens or sets this segment apart",
+    "background": "It is a background item seen in almost any video",
+}
+DISTINCT_ACTION = {
+    DISTINCT: "It tells what this segment is about",
+    "routine": "It is a routine act seen in almost any video",
+}
 
 
 def _verdict(instructions):
@@ -44,6 +54,20 @@ def question(claim: dict) -> dict | None:
             "instructions": f"How central is this topic to the segment: \"{value}\"?",
             "criteria": list(CENTRALITY),
         }
+    if kind == "distinct_entity":
+        described = value + (f" ({'; '.join(claim['attributes'])})" if claim["attributes"] else "")
+        return {"type": "choice", "criteria": dict(DISTINCT_ENTITY),
+                "instructions": "Does this take part in what happens or set this segment apart, "
+                                "or is it a background item seen in almost any video, such as "
+                                f"a wall, floor or table: {described}?"}
+    if kind == "distinct_action":
+        lines = [f"Actor: {claim.get('actor') or 'someone or something'}", f"Action: \"{value}\""]
+        if claim.get("target"):
+            lines.append(f"Target: {claim['target']}")
+        return {"type": "choice", "criteria": dict(DISTINCT_ACTION),
+                "instructions": "Does this action tell what this segment is about, or is it a "
+                                "routine act seen in almost any video, such as talking, looking, "
+                                "gesturing, holding or walking?\n" + "\n".join(lines)}
     if kind == "entity":
         if claim["attributes"]:
             return _verdict("Is this visible in at least one keyframe, matching the whole "
@@ -67,6 +91,8 @@ def claim_score(claim: dict, answer: dict | None) -> dict:
     if answer["type"] == "score":
         return {"p": answer["score"] / (len(CENTRALITY) - 1)}
     probabilities = answer["probabilities"]
+    if claim["kind"] in ("distinct_entity", "distinct_action"):
+        return {"p": probabilities.get(DISTINCT, 0.0), "judge_choice": answer["choice"]}
     if "cannot_tell" in probabilities and "supported" in probabilities:
         return {"p": probabilities["supported"], "abstain": probabilities["cannot_tell"]}
     return {"p": probabilities.get(claim["value"], 0.0), "judge_choice": answer["choice"]}

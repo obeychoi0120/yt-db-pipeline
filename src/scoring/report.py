@@ -8,13 +8,14 @@ import numpy as np
 
 from artifact_io import atomic_write_json, read_json, read_jsonl
 from pipeline_logging import log_step_start
-from scoring.claims import ROLES, UNITS
+from scoring.claims import EXTRA_UNITS, ROLES, UNITS
 
-# The score columns of every table: the four units, then each role on its own. Role is the
-# mean over the three roles together.
-COLUMNS = (*UNITS, *ROLES)
+# The score columns of every table: the four units, then each role on its own, then the
+# distinctiveness of entities and actions (v11 graphs). Role is the mean over the three roles.
+COLUMNS = (*UNITS, *ROLES, *EXTRA_UNITS)
 COLUMN_LABELS = {"context": "Context", "entity": "Entity", "action": "Action-Actor",
-                 "role": "Role", "target": "Target", "tool": "Tool", "place": "Place"}
+                 "role": "Role", "target": "Target", "tool": "Tool", "place": "Place",
+                 "entity_distinct": "Entity-Distinct", "action_distinct": "Action-Distinct"}
 
 
 def score_header(first: str) -> list[str]:
@@ -25,7 +26,7 @@ def score_header(first: str) -> list[str]:
 
 def scene_score(row: dict, column: str) -> float | None:
     """One scene's score in a column: a unit's stored score, or the mean of one role's claims."""
-    if column in UNITS:
+    if column not in ROLES:
         return (row["scores"].get(column) or {}).get("score")
     values = [claim["effective"] for claim in row["claims"]
               if claim.get("unit") == "role" and claim["kind"] == column
@@ -129,6 +130,11 @@ def model_summary(context, model, split=None) -> dict:
                 "mean_effective": sum(effective) / len(effective) if effective else None,
                 "abstain": sum(c.get("abstain", 0.0) for c in scored) / len(scored),
             }
+    # Topics with a capital letter: v11 asks for lowercase kinds, never a title, brand or person.
+    topics = [claim["value"] for claim in claims if claim["kind"] == "topic"]
+    capital = sum(any(letter.isupper() for letter in topic) for topic in topics)
+    summary["capital_topics"] = {"topics": len(topics), "capital": capital,
+                                 "ratio": capital / len(topics) if topics else None}
     summary["foils"] = {}
     for kind in ("entity", "action"):
         values = [f["p"] for row in rows for f in row["foils"]
@@ -140,7 +146,9 @@ def model_summary(context, model, split=None) -> dict:
             }
     lowest = sorted(
         ((claim["effective"], row["content_id"], row["scene_idx"], claim)
-         for row in rows for claim in row["claims"] if claim.get("effective") is not None),
+         for row in rows for claim in row["claims"]
+         # a routine action is expected to score low on distinctiveness; it is not a wrong claim
+         if claim.get("effective") is not None and claim["unit"] not in EXTRA_UNITS),
         key=lambda item: item[0],
     )[:15]
     summary["lowest_claims"] = [
@@ -212,6 +220,9 @@ def write_report(context, *, targets, split=None):
         "행동(Action)은 actor가 그 동작을 하는지만 묻고 actor 엔티티의 점수를 곱했습니다. "
         "대상·도구·장소(Role)는 역할마다 따로 묻고 그 행동의 점수를 곱했습니다. "
         "Role은 세 역할을 합친 평균이고 Target·Tool·Place는 역할별 값입니다. "
+        "Entity-Distinct와 Action-Distinct는 v11 그래프에만 있는 값으로, 그 엔티티나 행동이 "
+        "어느 영상에나 있는 배경·흔한 동작이 아니라 이 장면을 구별하는 것일 확률의 평균입니다. "
+        "화면에 보이는지와는 따로 묻고 Entity·Action 점수에 곱하지 않습니다. "
         "괄호는 영상 단위 bootstrap 95% 구간입니다(영상 2개 미만이면 생략).", "",
     ]
     if len(set(filter(None, judges.values()))) > 1:
@@ -233,6 +244,14 @@ def write_report(context, *, targets, split=None):
                              else f"{item['mean_effective']:.3f}")
                 lines.append(f"| {model} | {role} | {item['count']} | {item['mean_p']:.3f} | "
                              f"{effective} | {item['abstain']:.3f} |")
+    lines += ["", "## 대문자가 든 토픽", "",
+              "v11은 토픽에 작품·브랜드·사람 이름을 쓰지 말고 소문자로 종류를 쓰게 합니다. "
+              "대문자가 든 토픽의 비율로 이 규칙이 지켜지는지 봅니다(Judge 질문 없이 센 값).", "",
+              "| 모델 | 토픽 수 | 대문자가 든 토픽 | 비율 |", "| --- | --- | --- | --- |"]
+    for model, s in summaries.items():
+        item = s["capital_topics"]
+        ratio = "–" if item["ratio"] is None else f"{item['ratio']:.3f}"
+        lines.append(f"| {model} | {item['topics']} | {item['capital']} | {ratio} |")
     lines += ["", "## 채점 범위", "",
               "| 모델 | 저장된 장면 | 사용 가능 장면 | 채점한 장면 | 장면당 주장 수 | 평균 기권 확률 |",
               "| --- | --- | --- | --- | --- | --- |"]
@@ -264,7 +283,10 @@ def write_report(context, *, targets, split=None):
         lines += ["## Judge 재현율 (합집합 기준)", "",
                   f"비교한 모델들의 주장 중 유효 점수 {coverage['threshold']} 이상인 엔티티·행동·토픽을 "
                   "모아 기준으로 삼고, 각 모델의 그래프가 이를 담았는지 "
-                  f"{coverage.get('judge') or 'Judge'}가 판정했습니다.", "",
+                  f"{coverage.get('judge') or 'Judge'}가 판정했습니다."
+                  + (" v11 그래프에서는 구별성(Distinct) 점수가 "
+                     f"{coverage['distinct_threshold']} 미만인 엔티티와 행동을 기준에서 뺐습니다."
+                     if coverage.get("distinct_threshold") is not None else ""), "",
                   "| 모델 | 장면 수 | Judge 재현율 |", "| --- | --- | --- |"]
         for model in models:
             item = coverage["recall"][model]

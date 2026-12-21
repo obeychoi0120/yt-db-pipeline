@@ -3,6 +3,10 @@
 No ground truth exists, so the reference of a scene is every entity, action and topic claim
 that any compared model stated and the judge accepted. A model covers a reference claim it
 stated itself; for the others the judge reads the model's graph as text and decides.
+
+An entity or action the judge found routine (distinctiveness below distinct_threshold, v11
+graphs) is left out of the reference, so a model is not marked down for skipping what the
+prompt tells it to skip.
 """
 
 from __future__ import annotations
@@ -31,6 +35,14 @@ def reference_text(claim: dict) -> str:
     return f"the {claim['kind']}: {claim['value']}"
 
 
+def distinctive(claim: dict, row: dict, threshold: float) -> bool:
+    """False for an entity or action whose distinctiveness claim scored below the threshold;
+    rows scored without those claims (graphs before v11) keep every claim."""
+    score = next((other.get("p") for other in row.get("claims", [])
+                  if other["id"] == f"distinct:{claim['id']}"), None)
+    return score is None or score >= threshold
+
+
 def summary_path(context, split=None):
     """The recall summary of one split; each split keeps its own so a later run on another
     split does not replace it."""
@@ -46,6 +58,7 @@ def coverage(context, *, targets, split=None, limit=None, threshold=None, judge=
     settings = scoring_settings(context)
     name = judge_name(context, settings, judge=judge, server=d3_server)
     threshold = settings.get("reference_threshold", 0.7) if threshold is None else threshold
+    distinct_threshold = settings["distinct_threshold"]
     output_root = context.run_root / "scoring" / "coverage"
     log_step_start(context, "judge-recall", targets=models,
                    judge=name,
@@ -69,6 +82,7 @@ def coverage(context, *, targets, split=None, limit=None, threshold=None, judge=
                 for model in models
                 for claim in scored[model].get(scene_idx, {}).get("claims", [])
                 if claim["kind"] in REFERENCE_KINDS and (claim.get("effective") or 0) >= threshold
+                and distinctive(claim, scored[model][scene_idx], distinct_threshold)
             ]
             if not reference:
                 continue
@@ -120,7 +134,7 @@ def coverage(context, *, targets, split=None, limit=None, threshold=None, judge=
                             log=tqdm.write) as pool:
                 pool.run(tasks, receive)
     summary = {"models": list(models), "judge": name, "split": split, "threshold": threshold,
-               "recall": {}}
+               "distinct_threshold": distinct_threshold, "recall": {}}
     if limit:
         summary["limit"] = limit
     for model in models:

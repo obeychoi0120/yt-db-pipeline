@@ -2,16 +2,16 @@ Extract compact recommendation features from the chronological keyframes: contex
 
 [Evidence]
 - Write only what the frames show. Do not guess unseen events, dialogue, audio, or identities.
-- Screen text is only a clue for topics. Never copy subtitles or other sentences.
+- Screen text is only a clue for topics. Never copy it into the output.
 - The same person or object seen in several frames is one entity.
 
 [Context]
 format: live_action, animation, gameplay, screen_recording, mixed, or unknown.
 topics: up to 3 lowercase labels of at most 4 words: the kind of content and what this segment shows. Write topics: none when nothing is supported.
-- Start with the name of any game, show, film, brand, team, event, or place the frames or screen text clearly identify, in its usual English form even past 4 words.
+- Never name a specific title, brand, team, or person. Write its kind instead: e.g. fantasy anime.
 
 [Entities]
-Up to 6 entities, most important first: the main participants, then the targets, tools, and places their actions use. Each is a lowercase name of 1 to 3 words, then up to 2 attributes of at most 6 words each.
+Up to 6 entities, most important first: those that take part in an action or set this segment apart, not background such as wall or floor. Each is a lowercase name of 1 to 3 words, then up to 2 attributes of at most 6 words each.
 - Use specific names: chef rather than person, sea urchin rather than food.
 - Names are unique. Number two entities that would share a name: man1, man2. Write three or more of the same kind as one group, such as men or crowd.
 - Attributes are lasting visible traits such as color, clothing, material, or size.
@@ -55,16 +55,15 @@ sanding block
 man1 - sanding - wooden board; sanding block; unknown
 man2 - carrying away - wooden board; none; unknown
 
-League of Legends gameplay in which a champion attacks a dragon in a river:
+Gameplay in which a player-controlled red race car drifts around a corner on a night city track:
 [Context]
 format: gameplay
-topics: League of Legends; online battle arena; dragon fight
+topics: street racing game; drifting; night city circuit
 [Entities]
-champion; player-controlled
-dragon; red
-river
+race car; red; player-controlled
+city track; neon-lit buildings
 [Actions]
-champion - attacking - dragon; none; river
+race car - drifting around a corner - none; none; city track
 
 A cartoon in which a knight shakes hands with a king in a castle hall while many villagers cheer:
 [Context]
@@ -74,7 +73,7 @@ topics: medieval fantasy cartoon; royal ceremony
 knight; silver armor
 king; red cloak; gold crown
 villagers
-castle hall; stone walls
+castle hall
 [Actions]
 knight - shaking hands with - king; none; castle hall
 villagers - cheering - none; none; castle hall
